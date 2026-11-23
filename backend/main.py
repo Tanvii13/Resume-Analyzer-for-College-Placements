@@ -1,6 +1,11 @@
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI
+
+from app.core.exceptions import register_exception_handlers
+from app.core.middleware import (
+    ExecutionTimingMiddleware,
+    UploadSafeguardMiddleware,
+)
 
 from app.routers.auth import router as auth_router
 from app.routers.resumes import router as resumes_router
@@ -11,8 +16,6 @@ from app.routers.officer import router as officer_router
 from app.routers.admin import router as admin_router
 from app.routers.governance import router as governance_router
 
-from app.services.resume_parser import ResumeParsingError
-
 
 app = FastAPI(
     title="Resume Analyzer API",
@@ -21,18 +24,13 @@ app = FastAPI(
 )
 
 
-@app.exception_handler(ResumeParsingError)
-async def resume_parsing_exception_handler(
-    request: Request,
-    exc: ResumeParsingError
-):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={
-            "detail": exc.message,
-            "error_code": exc.error_code,
-        },
-    )
+# Register centralized exception handlers
+register_exception_handlers(app)
+
+
+# Register application middleware
+app.add_middleware(UploadSafeguardMiddleware)
+app.add_middleware(ExecutionTimingMiddleware)
 
 
 # Register API routers
