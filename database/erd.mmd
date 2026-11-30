@@ -22,6 +22,17 @@ erDiagram
     RESUMES ||--o{ STAFF_RESUME_ACCESS_LOG : accessed_via
     RESUME_ANALYSES ||--o{ STAFF_RESUME_ACCESS_LOG : logged_in
     USERS ||--o{ PLACEMENT_REPORTS : generates
+    USERS ||--o{ ROLE_CHANGE_LOG : "role changed"
+    USERS ||--o{ ROLE_CHANGE_LOG : "changed by"
+    ROLES ||--o{ ROLE_CHANGE_LOG : recorded_in
+    USERS ||--o{ PLACEMENT_DECISIONS : decides
+    USERS ||--o{ PLACEMENT_DECISIONS : "decided for"
+    RESUMES ||--o{ PLACEMENT_DECISIONS : subject_of
+    RESUME_ANALYSES ||--o{ PLACEMENT_DECISIONS : informed
+    RESUME_ANALYSES ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    RESUME_JD_COMPARISONS ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "flagged by"
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "reviewed by"
 
     USERS {
         uuid id PK
@@ -51,6 +62,7 @@ erDiagram
         text error_message
         timestamptz uploaded_at
         timestamptz processed_at
+        timestamptz retention_expires_at
     }
     RESUME_SECTIONS {
         uuid id PK
@@ -179,4 +191,34 @@ erDiagram
         jsonb report_data
         timestamptz generated_at
         boolean is_archived
+    }
+    ROLE_CHANGE_LOG {
+        uuid id PK
+        uuid user_id FK
+        smallint role_id FK
+        uuid changed_by FK
+        varchar change_type
+        timestamptz changed_at
+    }
+    PLACEMENT_DECISIONS {
+        uuid id PK
+        uuid student_user_id FK
+        uuid resume_id FK
+        uuid analysis_id FK
+        uuid decided_by FK
+        varchar decision
+        text decision_notes
+        timestamptz decided_at
+    }
+    FAIRNESS_REVIEW_FLAGS {
+        uuid id PK
+        uuid analysis_id FK
+        uuid comparison_id FK
+        uuid flagged_by FK
+        varchar concern_type
+        text description
+        varchar status
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+        timestamptz flagged_at
     }
