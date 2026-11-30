@@ -123,3 +123,4 @@ CREATE INDEX IF NOT EXISTS idx_score_explanations_analysis
 
 
 COMMIT;
+

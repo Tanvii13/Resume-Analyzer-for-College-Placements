@@ -35,7 +35,11 @@ CREATE TABLE IF NOT EXISTS resumes (
         CHECK (status IN ('uploaded', 'processing', 'processed', 'failed')),
     error_message TEXT,
     uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    processed_at TIMESTAMPTZ
+    processed_at TIMESTAMPTZ,
+
+    -- Sprint 6 (DR-08): when this resume becomes eligible for deletion
+    -- under the institution's data retention policy. NULL = not yet set.
+    retention_expires_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_resumes_user_uploaded
@@ -381,9 +385,10 @@ CREATE INDEX IF NOT EXISTS idx_jd_skills_skill
 CREATE TABLE IF NOT EXISTS resume_jd_comparisons (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     job_id UUID NOT NULL
         REFERENCES job_opportunities(id)
@@ -460,9 +465,10 @@ CREATE INDEX IF NOT EXISTS idx_jd_skill_matches_matched
 CREATE TABLE IF NOT EXISTS resume_job_recommendations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     job_id UUID NOT NULL
         REFERENCES job_opportunities(id)
@@ -501,9 +507,10 @@ CREATE TABLE IF NOT EXISTS staff_resume_access_log (
         REFERENCES users(id)
         ON DELETE CASCADE,
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     analysis_id UUID
         REFERENCES resume_analyses(id)
@@ -566,3 +573,141 @@ CREATE INDEX IF NOT EXISTS idx_placement_reports_generated_by
 CREATE INDEX IF NOT EXISTS idx_placement_reports_type
     ON placement_reports(report_type, generated_at DESC)
     WHERE is_archived = FALSE;
+
+-- ============================================================
+-- Sprint 6: Security, Privacy & Responsible Use
+-- US-16, US-17, US-18, US-19
+-- FR-15, NFR-03, NFR-07, NFR-09, DR-06, DR-07, DR-08, DR-09
+-- ============================================================
+
+-- Note: Sprint 6 also modifies existing tables via ALTER TABLE.
+-- See migration/sprint6_privacy_retention.sql for:
+--   - resumes.retention_expires_at (DR-08)
+--   - staff_resume_access_log.resume_id: nullable + ON DELETE SET NULL (DR-07)
+
+
+-- 18. ROLE_CHANGE_LOG
+
+CREATE TABLE IF NOT EXISTS role_change_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    -- The user whose role was changed
+    user_id UUID NOT NULL
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    -- Which role was affected
+    role_id SMALLINT NOT NULL
+        REFERENCES roles(id)
+        ON DELETE RESTRICT,
+
+    -- The administrator who made the change
+    changed_by UUID NOT NULL
+        REFERENCES users(id)
+        ON DELETE RESTRICT,
+
+    -- Whether the role was added or removed
+    change_type VARCHAR(10) NOT NULL
+        CHECK (change_type IN ('granted', 'revoked')),
+
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_role_change_log_user
+    ON role_change_log(user_id, changed_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_role_change_log_changed_by
+    ON role_change_log(changed_by, changed_at DESC);
+
+
+-- 19. PLACEMENT_DECISIONS
+
+CREATE TABLE IF NOT EXISTS placement_decisions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    student_user_id UUID NOT NULL
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    resume_id UUID NOT NULL
+        REFERENCES resumes(id)
+        ON DELETE CASCADE,
+
+    -- Nullable: decision survives if the analysis is later deleted
+    analysis_id UUID
+        REFERENCES resume_analyses(id)
+        ON DELETE SET NULL,
+
+    decided_by UUID NOT NULL
+        REFERENCES users(id)
+        ON DELETE RESTRICT,
+
+    decision VARCHAR(20) NOT NULL
+        CHECK (decision IN ('ready', 'not_ready', 'needs_review')),
+
+    -- Human reasoning, kept separate from the automated score
+    decision_notes TEXT,
+
+    decided_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_placement_decisions_student
+    ON placement_decisions(student_user_id, decided_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_placement_decisions_decided_by
+    ON placement_decisions(decided_by, decided_at DESC);
+
+
+-- 20. FAIRNESS_REVIEW_FLAGS
+
+CREATE TABLE IF NOT EXISTS fairness_review_flags (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    -- At least one of these must be set (enforced by check constraint below)
+    analysis_id UUID
+        REFERENCES resume_analyses(id)
+        ON DELETE CASCADE,
+
+    comparison_id UUID
+        REFERENCES resume_jd_comparisons(id)
+        ON DELETE CASCADE,
+
+    flagged_by UUID NOT NULL
+        REFERENCES users(id)
+        ON DELETE RESTRICT,
+
+    concern_type VARCHAR(40) NOT NULL
+        CHECK (concern_type IN (
+            'score_anomaly',
+            'skill_bias',
+            'matching_inconsistency',
+            'other'
+        )),
+
+    description TEXT NOT NULL,
+
+    status VARCHAR(20) NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'reviewed', 'dismissed')),
+
+    reviewed_by UUID
+        REFERENCES users(id)
+        ON DELETE SET NULL,
+
+    reviewed_at TIMESTAMPTZ,
+
+    flagged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_fairness_flag_has_target
+        CHECK (analysis_id IS NOT NULL OR comparison_id IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fairness_flags_status
+    ON fairness_review_flags(status, flagged_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_fairness_flags_analysis
+    ON fairness_review_flags(analysis_id)
+    WHERE analysis_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_fairness_flags_comparison
+    ON fairness_review_flags(comparison_id)
+    WHERE comparison_id IS NOT NULL;
