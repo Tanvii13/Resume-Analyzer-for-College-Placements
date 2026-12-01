@@ -118,6 +118,7 @@ Covers user stories **US-11 to US-13**.
 | `resume_jd_comparisons` | Match scores between a resume and a job description |
 | `jd_skill_matches` | Per-skill match breakdown for each comparison |
 | `resume_job_recommendations` | Ranked job recommendations generated for a resume |
+| `counselor_resume_reviews` | Counselor/officer review records and approval status for student resumes |
 
 ### Match Scores
 
@@ -153,6 +154,7 @@ Covers user stories **US-14 to US-15**.
 |---|---|
 | `staff_resume_access_log` | Audit trail — records every staff access to student resume/analysis data |
 | `placement_reports` | Stores generated placement summary reports with aggregated statistics |
+| `role_change_audit_log` | Audit trail recording administrator role updates (`old_role` → `new_role`) |
 
 ### Access Types (`staff_resume_access_log`)
 
@@ -206,6 +208,8 @@ Covers user stories **US-16 to US-19**.
 | `role_change_log` | US-16 / FR-15, NFR-07, DR-07 | Audit trail for every role grant or revoke — who changed whose role and when |
 | `placement_decisions` | US-18 / DR-06 | Human officer decisions stored separately from automated scores |
 | `fairness_review_flags` | US-19 / DR-09 | Potential fairness issues in scoring or matching recorded for review |
+| `candidate_governance_state` | US-18 / DR-06 | Current human-controlled governance state and latest advisory score per candidate |
+| `candidate_governance_audit` | US-18 / DR-06 | Immutable audit log of automated advisory events and human governance decisions |
 
 ### Design Notes
 
@@ -299,6 +303,14 @@ erDiagram
     RESUME_JD_COMPARISONS ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
     USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "flagged by"
     USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "reviewed by"
+    USERS ||--o{ COUNSELOR_RESUME_REVIEWS : reviews
+    USERS ||--o{ COUNSELOR_RESUME_REVIEWS : "reviewed for"
+    RESUMES ||--o{ COUNSELOR_RESUME_REVIEWS : reviewed_in
+    USERS ||--o{ ROLE_CHANGE_AUDIT_LOG : "acts on"
+    USERS ||--o{ ROLE_CHANGE_AUDIT_LOG : "target of"
+    USERS ||--o| CANDIDATE_GOVERNANCE_STATE : has_state
+    USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "candidate in"
+    USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "acts in"
 
     USERS {
         uuid id PK
@@ -507,6 +519,48 @@ erDiagram
         uuid reviewed_by FK
         timestamptz reviewed_at
         timestamptz flagged_at
+    }
+
+    COUNSELOR_RESUME_REVIEWS {
+        uuid id PK
+        uuid reviewer_user_id FK
+        uuid student_user_id FK
+        uuid resume_id FK
+        varchar status
+        text notes
+        timestamptz reviewed_at
+    }
+
+    ROLE_CHANGE_AUDIT_LOG {
+        uuid id PK
+        uuid actor_user_id FK
+        uuid target_user_id FK
+        varchar old_role
+        varchar new_role
+        varchar action
+        timestamptz created_at
+    }
+
+    CANDIDATE_GOVERNANCE_STATE {
+        uuid candidate_user_id PK, FK
+        varchar current_state
+        numeric latest_advisory_score
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    CANDIDATE_GOVERNANCE_AUDIT {
+        uuid id PK
+        uuid candidate_user_id FK
+        uuid actor_user_id FK
+        varchar event_type
+        varchar previous_state
+        varchar new_state
+        numeric advisory_score
+        text rationale
+        boolean is_human_override
+        jsonb advisory_metadata
+        timestamptz recorded_at
     }
 ```
 

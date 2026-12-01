@@ -488,6 +488,45 @@ CREATE TABLE IF NOT EXISTS resume_job_recommendations (
 CREATE INDEX IF NOT EXISTS idx_resume_job_recommendations_resume
     ON resume_job_recommendations(resume_id, rank ASC);
 
+-- Role & counselor reviews (integrated from backend/database/migration/sprint4_officer_reviews.sql)
+INSERT INTO roles (name)
+VALUES ('career_counselor')
+ON CONFLICT (name) DO NOTHING;
+
+-- 15b. COUNSELOR_RESUME_REVIEWS
+
+CREATE TABLE IF NOT EXISTS counselor_resume_reviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    reviewer_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    student_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    resume_id UUID NOT NULL
+        REFERENCES resumes(id) ON DELETE CASCADE,
+
+    status VARCHAR(40) NOT NULL DEFAULT 'Pending Review'
+        CHECK (
+            status IN (
+                'Pending Review',
+                'Approved for Placement',
+                'Revision Needed'
+            )
+        ),
+
+    notes TEXT,
+
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_counselor_reviews_resume
+    ON counselor_resume_reviews(resume_id, reviewed_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_counselor_reviews_reviewer
+    ON counselor_resume_reviews(reviewer_user_id, reviewed_at DESC);
+
 -- ============================================================
 -- Sprint 5: Placement Staff Access & Reporting
 -- US-14: View Student Resume Analysis
@@ -573,6 +612,32 @@ CREATE INDEX IF NOT EXISTS idx_placement_reports_generated_by
 CREATE INDEX IF NOT EXISTS idx_placement_reports_type
     ON placement_reports(report_type, generated_at DESC)
     WHERE is_archived = FALSE;
+
+-- 17b. ROLE_CHANGE_AUDIT_LOG (integrated from backend/database/migration/sprint5_rbac_audit.sql)
+
+CREATE TABLE IF NOT EXISTS role_change_audit_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    actor_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    target_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    old_role VARCHAR(40) NOT NULL,
+    new_role VARCHAR(40) NOT NULL,
+
+    action VARCHAR(40) NOT NULL DEFAULT 'role_updated'
+        CHECK (action = 'role_updated'),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_role_audit_actor
+    ON role_change_audit_log(actor_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_role_audit_target
+    ON role_change_audit_log(target_user_id, created_at DESC);
 
 -- ============================================================
 -- Sprint 6: Security, Privacy & Responsible Use
@@ -711,3 +776,114 @@ CREATE INDEX IF NOT EXISTS idx_fairness_flags_analysis
 CREATE INDEX IF NOT EXISTS idx_fairness_flags_comparison
     ON fairness_review_flags(comparison_id)
     WHERE comparison_id IS NOT NULL;
+
+
+-- 21. CANDIDATE_GOVERNANCE_STATE (integrated from backend/database/migration/sprint6_governance.sql)
+
+CREATE TABLE IF NOT EXISTS candidate_governance_state (
+    candidate_user_id UUID PRIMARY KEY
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    current_state VARCHAR(50) NOT NULL DEFAULT 'PENDING_OFFICER_REVIEW'
+        CHECK (
+            current_state IN (
+                'PENDING_OFFICER_REVIEW',
+                'SHORTLISTED_BY_OFFICER',
+                'REJECTED_BY_OFFICER',
+                'REFERRED_FOR_MANUAL_EVALUATION'
+            )
+        ),
+
+    latest_advisory_score NUMERIC(5,2)
+        CHECK (
+            latest_advisory_score IS NULL
+            OR latest_advisory_score BETWEEN 0 AND 100
+        ),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- 22. CANDIDATE_GOVERNANCE_AUDIT (integrated from backend/database/migration/sprint6_governance.sql)
+
+CREATE TABLE IF NOT EXISTS candidate_governance_audit (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    candidate_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    actor_user_id UUID
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    event_type VARCHAR(30) NOT NULL
+        CHECK (event_type IN ('advisory_score', 'human_decision')),
+
+    previous_state VARCHAR(50)
+        CHECK (
+            previous_state IS NULL OR previous_state IN (
+                'PENDING_OFFICER_REVIEW',
+                'SHORTLISTED_BY_OFFICER',
+                'REJECTED_BY_OFFICER',
+                'REFERRED_FOR_MANUAL_EVALUATION'
+            )
+        ),
+
+    new_state VARCHAR(50)
+        CHECK (
+            new_state IS NULL OR new_state IN (
+                'PENDING_OFFICER_REVIEW',
+                'SHORTLISTED_BY_OFFICER',
+                'REJECTED_BY_OFFICER',
+                'REFERRED_FOR_MANUAL_EVALUATION'
+            )
+        ),
+
+    advisory_score NUMERIC(5,2)
+        CHECK (
+            advisory_score IS NULL
+            OR advisory_score BETWEEN 0 AND 100
+        ),
+
+    rationale TEXT,
+
+    is_human_override BOOLEAN NOT NULL DEFAULT FALSE,
+
+    advisory_metadata JSONB NOT NULL DEFAULT
+        '{
+            "advisory_only": true,
+            "autonomous_rejection_forbidden": true,
+            "requires_human_signoff": true
+        }'::jsonb,
+
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT candidate_governance_audit_event_rules CHECK (
+        (
+            event_type = 'human_decision'
+            AND actor_user_id IS NOT NULL
+            AND new_state IS NOT NULL
+            AND rationale IS NOT NULL
+            AND CHAR_LENGTH(BTRIM(rationale)) >= 15
+        )
+        OR
+        (
+            event_type = 'advisory_score'
+            AND actor_user_id IS NULL
+            AND previous_state IS NULL
+            AND new_state IS NULL
+            AND rationale IS NULL
+            AND is_human_override = FALSE
+            AND advisory_score IS NOT NULL
+        )
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_candidate_governance_audit_candidate
+    ON candidate_governance_audit(candidate_user_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_candidate_governance_audit_actor
+    ON candidate_governance_audit(actor_user_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_candidate_governance_audit_event
+    ON candidate_governance_audit(event_type, recorded_at DESC);
