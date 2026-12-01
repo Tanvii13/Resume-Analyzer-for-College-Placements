@@ -144,4 +144,35 @@ CREATE INDEX IF NOT EXISTS idx_placement_reports_type
     WHERE is_archived = FALSE;
 
 
+-- ============================================================
+-- 3. ROLE_CHANGE_AUDIT_LOG
+--    (Integrated from backend/database/migration/sprint5_rbac_audit.sql)
+-- Records administrator role changes.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS role_change_audit_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    actor_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    target_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    old_role VARCHAR(40) NOT NULL,
+    new_role VARCHAR(40) NOT NULL,
+
+    action VARCHAR(40) NOT NULL DEFAULT 'role_updated'
+        CHECK (action = 'role_updated'),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_role_audit_actor
+    ON role_change_audit_log(actor_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_role_audit_target
+    ON role_change_audit_log(target_user_id, created_at DESC);
+
+
 COMMIT;

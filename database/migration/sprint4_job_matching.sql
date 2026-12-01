@@ -230,4 +230,50 @@ CREATE INDEX IF NOT EXISTS idx_resume_job_recommendations_resume
     ON resume_job_recommendations(resume_id, rank ASC);
 
 
+-- ============================================================
+-- 6. CAREER_COUNSELOR ROLE & COUNSELOR_RESUME_REVIEWS
+--    (Integrated from backend/database/migration/sprint4_officer_reviews.sql)
+--    Note: staff_resume_access_log is defined in sprint5_placement_staff.sql
+--    (with analysis_id) and updated in sprint6_privacy_retention.sql.
+-- ============================================================
+
+-- Ensure the counselor role can be assigned to staff accounts.
+INSERT INTO roles (name)
+VALUES ('career_counselor')
+ON CONFLICT (name) DO NOTHING;
+
+-- Keep every review as a separate record so review history is preserved.
+CREATE TABLE IF NOT EXISTS counselor_resume_reviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    reviewer_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+
+    student_user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    resume_id UUID NOT NULL
+        REFERENCES resumes(id) ON DELETE CASCADE,
+
+    status VARCHAR(40) NOT NULL DEFAULT 'Pending Review'
+        CHECK (
+            status IN (
+                'Pending Review',
+                'Approved for Placement',
+                'Revision Needed'
+            )
+        ),
+
+    notes TEXT,
+
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_counselor_reviews_resume
+    ON counselor_resume_reviews(resume_id, reviewed_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_counselor_reviews_reviewer
+    ON counselor_resume_reviews(reviewer_user_id, reviewed_at DESC);
+
+
 COMMIT;
