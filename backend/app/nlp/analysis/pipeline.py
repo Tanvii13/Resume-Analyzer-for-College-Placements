@@ -52,6 +52,7 @@ from app.nlp.scoring import ResumeScoringEngine, ScoringWeights
 from app.nlp.scoring.weights import SCORING_RULE_VERSION
 from app.nlp.versioning import build_version_metadata
 from app.nlp.privacy import safe_failure_message
+from app.nlp.responsible_use import RESPONSIBLE_USE_VERSION, ResponsibleUseBuilder, analysis_texts, find_prohibited_claims
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class ResumeAnalysisPipeline:
         self.improvement_detector = ImprovementAreasDetector()
         self.recommendation_engine = RecommendationEngine()
         self.explanation_builder = ExplanationBuilder()
+        self.responsible_use_builder = ResponsibleUseBuilder()
         self._nlp_pipeline = nlp_pipeline
 
     # ------------------------------------------------------------------ API
@@ -103,6 +105,7 @@ class ResumeAnalysisPipeline:
                 "improvement": IMPROVEMENT_ENGINE_VERSION,
                 "recommendations": RECOMMENDATION_ENGINE_VERSION,
                 "analysis": SPRINT3_ANALYZER_VERSION,
+                "responsible_use": RESPONSIBLE_USE_VERSION,
             },
             version_metadata=build_version_metadata(
                 ("profile_extraction", "scoring", "formatting", "content", "improvement", "recommendations", "analysis"),
@@ -181,8 +184,7 @@ class ResumeAnalysisPipeline:
                 if s not in strengths:
                     strengths.append(s)
 
-        meta.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
-        return Sprint3AnalysisResult(
+        result = Sprint3AnalysisResult(
             filename=profile.filename,
             overall_score=scoring.overall_score if scoring else None,
             score_label=scoring.score_label if scoring else None,
@@ -197,6 +199,23 @@ class ResumeAnalysisPipeline:
             analyzer_version=SPRINT3_ANALYZER_VERSION,
             analysis_metadata=meta,
         )
+        # Sprint 6 Module C (US-18): attach responsible-use guidance and audit the wording.
+        try:
+            # Not added to `module_status` on success so its Sprint 3 shape is unchanged.
+            result.responsible_use = self.responsible_use_builder.for_resume_analysis(result, profile=profile)
+        except Exception as exc:  # noqa: BLE001 - guidance must never break the analysis
+            logger.error("Sprint 6 responsible-use notice failed (%s)", type(exc).__name__)
+            meta.module_status["responsible_use"] = "failed"
+            meta.errors.append(ModuleError(
+                module="responsible_use", error_type="exception",
+                message=safe_failure_message("responsible_use", exc),
+            ))
+        violations = find_prohibited_claims(analysis_texts(result))
+        meta.consistency_checks["no_ability_or_hiring_probability_claims"] = not violations
+        if violations:
+            meta.warnings.append(f"{len(violations)} generated sentences describe the score irresponsibly.")
+        meta.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
+        return result
 
     # ------------------------------------------------------------ internals
 

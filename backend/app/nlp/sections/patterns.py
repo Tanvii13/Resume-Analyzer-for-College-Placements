@@ -39,6 +39,11 @@ SECTION_CERTIFICATIONS = "certifications"
 SECTION_ACHIEVEMENTS = "achievements"
 SECTION_EXTRACURRICULAR = "extracurricular"
 SECTION_GENERAL_BODY = "general_body"
+# Sprint 6 fairness (US-19): hobbies, interests, spoken languages, declarations and
+# references are recognised as their own section so they are not absorbed into the
+# preceding section (e.g. becoming fake "projects"). This section is not scored and no
+# skills or evidence are extracted from it. Not one of the 10 canonical sections.
+SECTION_ADDITIONAL_INFO = "additional_info"
 
 CANONICAL_SECTIONS = [
     SECTION_PERSONAL_INFO,
@@ -256,6 +261,20 @@ HEADING_ALIASES: Dict[str, str] = {
     "clubs and committees": SECTION_EXTRACURRICULAR,
     "clubs & committees": SECTION_EXTRACURRICULAR,
     "social work": SECTION_EXTRACURRICULAR,
+
+    # additional_info (unscored, Sprint 6 fairness)
+    "hobbies": SECTION_ADDITIONAL_INFO,
+    "hobby": SECTION_ADDITIONAL_INFO,
+    "interests": SECTION_ADDITIONAL_INFO,
+    "personal interests": SECTION_ADDITIONAL_INFO,
+    "hobbies and interests": SECTION_ADDITIONAL_INFO,
+    "hobbies & interests": SECTION_ADDITIONAL_INFO,
+    "interests and hobbies": SECTION_ADDITIONAL_INFO,
+    "interests & hobbies": SECTION_ADDITIONAL_INFO,
+    "languages known": SECTION_ADDITIONAL_INFO,
+    "spoken languages": SECTION_ADDITIONAL_INFO,
+    "declaration": SECTION_ADDITIONAL_INFO,
+    "references": SECTION_ADDITIONAL_INFO,
 }
 
 # Regex patterns for matching section headers with optional numbering and punctuation

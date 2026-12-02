@@ -210,6 +210,8 @@ class OpportunityRanker:
             errors=errors,
             ranker_version=self.version,
         )
+        from app.nlp.responsible_use import ResponsibleUseBuilder  # local: avoids import cycle
+        report.responsible_use = ResponsibleUseBuilder().for_opportunity_ranking(report)
         report.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
         return report
 

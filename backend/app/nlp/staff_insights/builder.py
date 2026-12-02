@@ -7,6 +7,7 @@ from app.nlp.analysis import Sprint3AnalysisResult
 from app.nlp.job_matching import JobMatchResult, RequirementType
 from app.nlp.schemas import CandidateProfile, SkillItem
 from app.nlp.privacy import assert_staff_safe
+from app.nlp.responsible_use import Audience, ResponsibleUseBuilder
 
 from .schemas import (
     Availability,
@@ -57,6 +58,12 @@ class StaffAnalysisBuilder:
                 "sprint3_analysis": analysis.analyzer_version if analysis else None,
                 "job_matching": (matches[0].matching_engine_version if matches else None),
             },
+        )
+        # Sprint 6 Module C (US-18): staff-facing responsible-use guidance (contains no identity data).
+        ru = ResponsibleUseBuilder()
+        result.responsible_use = (
+            ru.for_resume_analysis(analysis, profile=profile, audience=Audience.STAFF) if analysis is not None
+            else ru.for_job_match(matches[0] if matches else None, audience=Audience.STAFF)
         )
         assert_staff_safe(
             result.model_dump_json(),

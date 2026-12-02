@@ -1,0 +1,1262 @@
+{
+ "01_daiict_standard.txt": {
+  "score": 82.56,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 19.53,
+   "skill_visibility": 21.25,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    82.25,
+    81.35,
+    "FitTier.HIGH",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    52.72,
+    44.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    60.18,
+    62.79,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    46.98,
+    38.19,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    76.49,
+    75.89,
+    "FitTier.HIGH",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    64.29,
+    71.89,
+    "FitTier.HIGH",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    53.29,
+    51.97,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "02_fresher_no_experience.txt": {
+  "score": 69.35,
+  "label": "ScoreLabel.FAIR",
+  "comp": {
+   "section_completeness": 23.75,
+   "content_quality": 6.88,
+   "skill_visibility": 21.94,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    49.0,
+    41.4,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    67.81,
+    67.37,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    55.98,
+    50.27,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j05_embedded_intern.txt": [
+    88.33,
+    93.0,
+    "FitTier.HIGH",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    45.34,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    17.65,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "03_skills_first_order.txt": {
+  "score": 73.19,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 10.16,
+   "skill_visibility": 21.25,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    80.5,
+    80.3,
+    "FitTier.HIGH",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    50.0,
+    36.68,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    57.37,
+    54.42,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    46.98,
+    38.19,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    40.7,
+    24.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    60.41,
+    59.57,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    55.24,
+    43.14,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "04_diploma_fulltime.txt": {
+  "score": 63.07,
+  "label": "ScoreLabel.FAIR",
+  "comp": {
+   "section_completeness": 20.62,
+   "content_quality": 8.59,
+   "skill_visibility": 19.5,
+   "formatting_readability": 14.36
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    58.75,
+    51.25,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    36.58,
+    21.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    48.51,
+    42.43,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    36.58,
+    21.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    35.18,
+    21.11,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    40.53,
+    24.32,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    72.65,
+    73.59,
+    "FitTier.HIGH",
+    true
+   ],
+   "j08_mechanical_design.txt": [
+    83.0,
+    49.8,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "05_jakes_template.txt": {
+  "score": 71.44,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 10.16,
+   "skill_visibility": 19.5,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    40.25,
+    36.15,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    41.58,
+    31.63,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    42.98,
+    39.11,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    50.15,
+    53.41,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j05_embedded_intern.txt": [
+    38.6,
+    23.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    38.12,
+    29.55,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    26.53,
+    10.92,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    50.0,
+    30.0,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "06_minimal_sparse.txt": {
+  "score": 24.46,
+  "label": "ScoreLabel.NEEDS_IMPROVEMENT",
+  "comp": {
+   "section_completeness": 7.81,
+   "content_quality": 2.5,
+   "skill_visibility": 4.69,
+   "formatting_readability": 9.46
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    19.0,
+    11.4,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    20.53,
+    12.32,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    21.05,
+    12.63,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    20.0,
+    12.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    20.0,
+    12.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    20.0,
+    12.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    0.0,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    32.0,
+    19.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "r_data.txt": {
+  "score": 79.54,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 21.64,
+   "skill_visibility": 16.12,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    60.25,
+    52.15,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    34.21,
+    20.53,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    92.63,
+    95.58,
+    "FitTier.HIGH",
+    true
+   ],
+   "j04_ml_intern.txt": [
+    51.07,
+    47.32,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    42.72,
+    25.63,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    45.75,
+    34.13,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    33.24,
+    14.94,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "r_frontend.txt": {
+  "score": 84.2,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 21.17,
+   "skill_visibility": 21.25,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    40.0,
+    36.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    97.63,
+    98.58,
+    "FitTier.HIGH",
+    true
+   ],
+   "j03_data_analyst.txt": [
+    32.11,
+    19.27,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    30.7,
+    18.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    32.81,
+    19.69,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    40.23,
+    30.82,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    40.29,
+    19.17,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_01_strong.txt": {
+  "score": 100.0,
+  "label": "ScoreLabel.EXCELLENT",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 31.25,
+   "skill_visibility": 25.0,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    93.25,
+    87.95,
+    "FitTier.HIGH",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    44.74,
+    33.52,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    69.65,
+    68.47,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j04_ml_intern.txt": [
+    59.62,
+    59.09,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j05_embedded_intern.txt": [
+    82.02,
+    79.21,
+    "FitTier.HIGH",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    65.94,
+    62.88,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j07_fullstack_sde.txt": [
+    60.65,
+    61.39,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_02_weak.txt": {
+  "score": 35.47,
+  "label": "ScoreLabel.NEEDS_IMPROVEMENT",
+  "comp": {
+   "section_completeness": 19.38,
+   "content_quality": 2.5,
+   "skill_visibility": 0.0,
+   "formatting_readability": 13.59
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    29.17,
+    17.5,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    31.58,
+    18.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    31.58,
+    18.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    30.7,
+    18.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    30.7,
+    18.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    30.7,
+    18.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    17.65,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    60.0,
+    36.0,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_03_missing_sections.txt": {
+  "score": 25.65,
+  "label": "ScoreLabel.NEEDS_IMPROVEMENT",
+  "comp": {
+   "section_completeness": 13.75,
+   "content_quality": 2.5,
+   "skill_visibility": 0.0,
+   "formatting_readability": 9.4
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    22.0,
+    13.2,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    23.16,
+    13.9,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    21.05,
+    12.63,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    21.75,
+    13.05,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    21.75,
+    13.05,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    23.16,
+    13.9,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    0.0,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    32.0,
+    19.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_04_incomplete_education.txt": {
+  "score": 85.58,
+  "label": "ScoreLabel.EXCELLENT",
+  "comp": {
+   "section_completeness": 21.88,
+   "content_quality": 24.45,
+   "skill_visibility": 21.25,
+   "formatting_readability": 18.0
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    68.33,
+    65.0,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    55.61,
+    46.69,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    57.37,
+    54.42,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j04_ml_intern.txt": [
+    46.63,
+    37.98,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    38.95,
+    23.37,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    54.71,
+    56.15,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j07_fullstack_sde.txt": [
+    69.29,
+    61.57,
+    "FitTier.MODERATE",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_05_limited_projects.txt": {
+  "score": 58.78,
+  "label": "ScoreLabel.FAIR",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 2.5,
+   "skill_visibility": 14.5,
+   "formatting_readability": 16.78
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    44.75,
+    42.85,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    52.72,
+    44.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    43.03,
+    35.82,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    76.49,
+    75.89,
+    "FitTier.HIGH",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    46.24,
+    41.06,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    34.12,
+    15.47,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_06_detailed_projects.txt": {
+  "score": 98.69,
+  "label": "ScoreLabel.EXCELLENT",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 31.25,
+   "skill_visibility": 23.69,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    80.0,
+    80.0,
+    "FitTier.HIGH",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    62.19,
+    43.99,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    68.07,
+    67.52,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j04_ml_intern.txt": [
+    61.99,
+    60.51,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j05_embedded_intern.txt": [
+    48.6,
+    29.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    70.38,
+    72.23,
+    "FitTier.HIGH",
+    true
+   ],
+   "j07_fullstack_sde.txt": [
+    27.06,
+    11.24,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_07_no_internships.txt": {
+  "score": 91.33,
+  "label": "ScoreLabel.EXCELLENT",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 26.33,
+   "skill_visibility": 21.25,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    72.75,
+    75.65,
+    "FitTier.HIGH",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    52.72,
+    44.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    32.81,
+    19.69,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    32.81,
+    19.69,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    44.17,
+    33.18,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    95.0,
+    97.0,
+    "FitTier.HIGH",
+    true
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_08_no_work_experience.txt": {
+  "score": 83.39,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 21.64,
+   "skill_visibility": 18.0,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    50.0,
+    46.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    34.21,
+    20.53,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    55.88,
+    46.85,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    54.57,
+    49.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    100.0,
+    100.0,
+    "FitTier.HIGH",
+    true
+   ],
+   "j06_devops_intern.txt": [
+    50.36,
+    43.54,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    17.65,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_09_inconsistent_formatting.txt": {
+  "score": 80.31,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 19.53,
+   "skill_visibility": 21.25,
+   "formatting_readability": 14.53
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    64.5,
+    74.7,
+    "FitTier.HIGH",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    44.74,
+    33.52,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    44.44,
+    36.66,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    40.7,
+    24.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    46.24,
+    41.06,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    43.0,
+    35.8,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_10_repeated_bullets.txt": {
+  "score": 78.87,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 16.72,
+   "skill_visibility": 19.5,
+   "formatting_readability": 17.65
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    61.0,
+    60.6,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    52.72,
+    44.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    48.38,
+    39.03,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    40.7,
+    24.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    56.47,
+    57.2,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j07_fullstack_sde.txt": [
+    42.94,
+    20.76,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_11_measurable_achievements.txt": {
+  "score": 96.82,
+  "label": "ScoreLabel.EXCELLENT",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 29.38,
+   "skill_visibility": 23.69,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    72.5,
+    67.5,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j02_frontend_intern.txt": [
+    34.21,
+    20.53,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    60.18,
+    62.79,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j04_ml_intern.txt": [
+    46.98,
+    38.19,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    40.7,
+    24.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    71.69,
+    69.69,
+    "FitTier.MODERATE",
+    true
+   ],
+   "j07_fullstack_sde.txt": [
+    20.35,
+    7.21,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_12_no_measurable_achievements.txt": {
+  "score": 82.78,
+  "label": "ScoreLabel.GOOD",
+  "comp": {
+   "section_completeness": 25.0,
+   "content_quality": 19.53,
+   "skill_visibility": 19.5,
+   "formatting_readability": 18.75
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    44.75,
+    42.85,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    52.72,
+    44.95,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    46.14,
+    41.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    44.44,
+    36.66,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    40.7,
+    24.42,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    46.24,
+    41.06,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    32.88,
+    14.73,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    62.0,
+    37.2,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ },
+ "s3_13_low_confidence.txt": {
+  "score": 5.55,
+  "label": "ScoreLabel.NEEDS_IMPROVEMENT",
+  "comp": {
+   "section_completeness": 1.25,
+   "content_quality": 2.5,
+   "skill_visibility": 0.0,
+   "formatting_readability": 1.8
+  },
+  "jobs": {
+   "j01_backend_intern.txt": [
+    14.5,
+    8.7,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j02_frontend_intern.txt": [
+    15.26,
+    9.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j03_data_analyst.txt": [
+    12.63,
+    7.58,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j04_ml_intern.txt": [
+    15.26,
+    9.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j05_embedded_intern.txt": [
+    15.26,
+    9.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j06_devops_intern.txt": [
+    15.26,
+    9.16,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j07_fullstack_sde.txt": [
+    0.0,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ],
+   "j08_mechanical_design.txt": [
+    0.0,
+    0.0,
+    "FitTier.DEVELOPING",
+    false
+   ]
+  }
+ }
+}

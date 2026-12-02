@@ -79,8 +79,12 @@ class SectionCompletenessScorer:
         contact_weight = self.max_score * 0.20
         contact = profile.contact
 
-        # Neutral existence checks (NEVER value/identity checks)
-        has_name = bool(contact.full_name and contact.full_name.strip())
+        # Neutral existence checks (NEVER value/identity checks).
+        # Sprint 6 fairness (US-19): the candidate name is identity, not resume quality.
+        # Whether the parser recognises a name depends on its form (single-word names,
+        # long multi-part names, apostrophes), so a name that is not detected must not
+        # cost points. The name share of contact completeness is therefore always awarded.
+        has_name = True
         has_email = bool(contact.email and contact.email.strip())
         has_phone = bool(contact.phone and contact.phone.strip())
         has_links = bool(

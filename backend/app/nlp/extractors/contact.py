@@ -246,8 +246,8 @@ class ContactExtractor(BaseExtractor):
                     if self._is_valid_name(clean_seg):
                         return self._format_name(clean_seg), 0.95
 
-            # 1c. Standalone line check
-            if self._is_valid_name(clean_line):
+            # 1c. Standalone line check (a single-word name only on the first header line)
+            if self._is_valid_name(clean_line, allow_single=(idx == 0)):
                 conf = 0.95 if idx == 0 else 0.90
                 return self._format_name(clean_line), conf
 
@@ -262,23 +262,36 @@ class ContactExtractor(BaseExtractor):
 
         return None, 0.0
 
-    def _is_valid_name(self, text: str) -> bool:
-        """Verify whether a candidate string satisfies the lexical rules for a person name."""
+    # Lower-case name particles that are legitimately not capitalised (e.g. "bin", "de").
+    _NAME_PARTICLES = {"bin", "binti", "bint", "da", "de", "del", "della", "der", "di", "dos",
+                       "du", "el", "ibn", "la", "le", "van", "von"}
+
+    def _is_valid_name(self, text: str, allow_single: bool = False) -> bool:
+        """Verify whether a candidate string satisfies the lexical rules for a person name.
+
+        Sprint 6 fairness (US-19): earlier rules accepted only 2-4 words, at most 35
+        characters, and no apostrophes, so long multi-part names, names with apostrophes
+        (D'Souza, O'Brien) and particles (bin, de, van) were silently dropped. Names of any
+        of these forms are now accepted. A single-word name is accepted only for the first
+        header line (`allow_single`), where a heading or job title is otherwise excluded
+        by the blacklist.
+        """
         candidate = text.strip()
-        if not (4 <= len(candidate) <= 35):
+        min_words = 1 if allow_single else 2
+        if not (2 <= len(candidate) <= 60):
             return False
 
         # Reject strings with digits, URLs, emails, or bullet characters
-        if re.search(r"[\d@:/\\•*+#=$%&]", candidate):
+        if re.search(r"[\d@:/\\•*+#=$%&|]", candidate):
             return False
 
         words = candidate.split()
-        if not (2 <= len(words) <= 4):
+        if not (min_words <= len(words) <= 6):
             return False
 
-        # Each token must be alphabetic (allowing optional initial dot like 'H.')
+        # Each token must be alphabetic (allowing initials 'H.', hyphens and apostrophes)
         for w in words:
-            clean_w = w.rstrip(".").replace("-", "")
+            clean_w = w.rstrip(".").replace("-", "").replace("'", "").replace("\u2019", "")
             if not clean_w.isalpha():
                 return False
 
@@ -290,9 +303,14 @@ class ContactExtractor(BaseExtractor):
             if blacklisted in lower_words or blacklisted == candidate_lower:
                 return False
 
-        # Must have proper casing (Title Case or ALL UPPERCASE)
-        is_title = all(w[0].isupper() for w in words if w)
+        # Must have proper casing (Title Case or ALL UPPERCASE); particles may be lower case
+        cased = [w for w in words if w.lower() not in self._NAME_PARTICLES]
+        if not cased:
+            return False
+        is_title = all(w[0].isupper() for w in cased if w)
         is_upper = candidate.isupper()
+        if len(words) == 1 and len(candidate) < 3:
+            return False
 
         return is_title or is_upper
 

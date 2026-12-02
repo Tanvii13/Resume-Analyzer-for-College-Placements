@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.nlp.job_matching.matcher_schemas import JobMatchResult
 from app.nlp.job_matching.skill_gap_schemas import EligibilityStatus, SkillGapReport
+from app.nlp.responsible_use.schemas import ResponsibleUseNotice
 
 RANKER_VERSION = "4.0.0"
 
@@ -142,6 +143,9 @@ class OpportunityRankingReport(_RankModel):
     errors: list[dict[str, str]] = Field(default_factory=list)
     processing_time_ms: float = 0.0
     ranker_version: str = RANKER_VERSION
+    responsible_use: ResponsibleUseNotice | None = Field(
+        None, description="Sprint 6 (US-18): ordering is requirement coverage, not a hiring probability"
+    )
 
     def to_backend_response(self) -> dict[str, Any]:
         """Shape of the backend's existing `OpportunityRecommendationsResponse` schema."""

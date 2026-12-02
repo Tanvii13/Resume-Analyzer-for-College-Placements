@@ -51,6 +51,8 @@ from app.nlp.job_matching.skill_gap_schemas import (
 )
 from app.nlp.pipeline import ResumeNLPPipeline
 from app.nlp.privacy import safe_failure_message
+from app.nlp.responsible_use import RESPONSIBLE_USE_VERSION, ResponsibleUseBuilder
+from app.nlp.responsible_use.schemas import ResponsibleUseNotice
 from app.nlp.schemas import CandidateProfile
 
 T = TypeVar("T")
@@ -90,6 +92,9 @@ class JobFitReport(BaseModel):
     jd_clean_text: str = ""
     metadata: WorkflowMetadata = Field(default_factory=WorkflowMetadata)
     workflow_version: str = WORKFLOW_VERSION
+    responsible_use: ResponsibleUseNotice | None = Field(
+        None, description="Sprint 6 (US-18): match is requirement coverage, not a hiring probability"
+    )
 
     # -- adapters for the backend's existing response models --------------
 
@@ -198,6 +203,14 @@ class JobMatchingWorkflow:
 
         if not report.summary:
             report.summary = "The comparison could not be completed; see metadata.errors."
+        # Sprint 6 Module C (US-18). Not a workflow stage, so `stage_status` keeps its Sprint 4 shape.
+        try:
+            report.responsible_use = ResponsibleUseBuilder().for_job_match(
+                report.match, job=report.job, skill_gap=report.skill_gap, relevance_score=report.relevance_score)
+        except Exception as exc:  # noqa: BLE001 - guidance must never break the comparison
+            meta.errors.append(WorkflowError(
+                stage="responsible_use", error_type="exception",
+                message=safe_failure_message("responsible_use", exc)))
         meta.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
         return report
 
@@ -252,6 +265,7 @@ class JobMatchingWorkflow:
             "matcher": MATCHER_ENGINE_VERSION,
             "skill_gap": SKILL_GAP_ANALYZER_VERSION,
             "ranker": RANKER_VERSION,
+            "responsible_use": RESPONSIBLE_USE_VERSION,
         })
 
     @staticmethod

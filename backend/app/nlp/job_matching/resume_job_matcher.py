@@ -14,6 +14,7 @@ Deterministic, explainable matching engine that evaluates:
 import re
 from typing import Any
 
+from app.nlp.job_matching.skill_gap_analyzer import branch_key
 from app.nlp.job_matching.matcher_schemas import (
     MATCHER_ENGINE_VERSION,
     ComponentScore,
@@ -62,6 +63,17 @@ def calculate_text_similarity(text_a: str, text_b: str) -> float:
     if not intersection:
         return 0.0
     return round(len(intersection) / len(tokens_a.union(tokens_b)), 3)
+
+
+def _fields_match(candidate_field: str | None, required_field: str | None) -> bool:
+    """True when two branch / field-of-study names refer to the same discipline."""
+    if not candidate_field or not required_field:
+        return False
+    ck, rk = branch_key(candidate_field), branch_key(required_field)
+    if ck and rk and ck == rk:
+        return True
+    a, b = candidate_field.lower().strip(), required_field.lower().strip()
+    return bool(re.search(rf"\b{re.escape(b)}\b", a) or re.search(rf"\b{re.escape(a)}\b", b))
 
 
 class ResumeJobMatcher:
@@ -155,6 +167,10 @@ class ResumeJobMatcher:
             proj_matches=proj_matches,
         )
         scoring_explanations.extend(explanations)
+        scoring_explanations.append(
+            "This score measures how many of the job's stated requirements appear in the resume; "
+            "it is not a probability of being shortlisted or hired."
+        )
 
         return JobMatchResult(
             job_id=job.job_id,
@@ -655,12 +671,18 @@ class ResumeJobMatcher:
                     )
 
         # 2. Field of Study Evaluation
+        # Sprint 6 fairness (US-19): branch names are compared after normalising common
+        # abbreviations (CSE, IT, ICT, ECE ...) with the same alias table the skill-gap analyzer
+        # uses, so "CSE" and "Computer Science and Engineering" give the same result. Entries
+        # without a branch (e.g. Class XII) no longer match every field, and short names are
+        # compared as whole words ("IT" is not found inside "Architecture").
         if edu_req.fields_of_study:
             field_matched = False
             for idx, edu in enumerate(candidate.education):
-                cand_field = (edu.field_of_study or "").lower()
+                if not (edu.field_of_study or "").strip():
+                    continue
                 for req_field in edu_req.fields_of_study:
-                    if req_field.lower() in cand_field or cand_field in req_field.lower():
+                    if _fields_match(edu.field_of_study, req_field):
                         matches.append(
                             RequirementMatch(
                                 requirement_name=f"Field of Study: {', '.join(edu_req.fields_of_study)}",
@@ -680,19 +702,36 @@ class ResumeJobMatcher:
                 if field_matched:
                     break
 
-            if not field_matched and candidate.education:
+            stated = [e for e in candidate.education if (e.field_of_study or "").strip()]
+            if not field_matched and stated:
                 matches.append(
                     RequirementMatch(
                         requirement_name=f"Field of Study: {', '.join(edu_req.fields_of_study)}",
                         requirement_type=RequirementType.EDUCATION,
                         category=MatchCategory.RELATED_MATCH,
-                        matched_value=candidate.education[0].field_of_study,
+                        matched_value=stated[0].field_of_study,
                         score=0.60,
                         confidence=0.85,
                         is_satisfied=False,
                         evidence_source=EvidenceSource.EDUCATION_RECORD,
-                        evidence=f"CandidateProfile.education[0].field_of_study: '{candidate.education[0].field_of_study}'",
+                        evidence=f"CandidateProfile.education[{candidate.education.index(stated[0])}].field_of_study: "
+                                 f"'{stated[0].field_of_study}'",
                         rationale="Related academic field, but does not match required discipline exactly",
+                    )
+                )
+            elif not field_matched and candidate.education:
+                matches.append(
+                    RequirementMatch(
+                        requirement_name=f"Field of Study: {', '.join(edu_req.fields_of_study)}",
+                        requirement_type=RequirementType.EDUCATION,
+                        category=MatchCategory.UNCERTAIN,
+                        matched_value=None,
+                        score=0.50,
+                        confidence=0.50,
+                        is_satisfied=False,
+                        evidence_source=EvidenceSource.NONE,
+                        evidence="Required field of study specified, but the resume does not state a branch",
+                        rationale="Required field of study specified, but the resume does not state a branch",
                     )
                 )
 
