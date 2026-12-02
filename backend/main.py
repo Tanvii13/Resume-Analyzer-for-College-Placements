@@ -1,5 +1,6 @@
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 # Core application infrastructure
 from app.core.exceptions import register_exception_handlers
@@ -57,6 +58,34 @@ register_exception_handlers(app)
 
 app.add_middleware(UploadSafeguardMiddleware)
 app.add_middleware(ExecutionTimingMiddleware)
+
+
+# ==================================================
+# CORS middleware for frontend integration
+# ==================================================
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=[
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS",
+    ],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+    ],
+)
 
 
 # ==================================================
