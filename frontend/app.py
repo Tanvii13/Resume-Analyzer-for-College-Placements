@@ -50,7 +50,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,       # JavaScript can't read the session cookie
     SESSION_COOKIE_SAMESITE="Lax",      # basic protection against cross-site requests
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),  # "Remember this device"
-    UPLOAD_FOLDER=os.path.join(app.root_path, "uploads"),  # private, not inside /static
+    UPLOAD_FOLDER=os.path.join("/tmp", "resume_analyzer_uploads") if os.environ.get("VERCEL") else os.path.join(app.root_path, "uploads"),  # private, not inside /static
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE + 512 * 1024,  # Flask rejects anything far bigger
     # Sprint 6
     SESSION_COOKIE_SECURE=os.environ.get("HTTPS", "0") == "1",   # set HTTPS=1 when deployed with HTTPS
