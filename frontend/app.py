@@ -752,7 +752,7 @@ def upload():
     }
     RESUMES.setdefault(session["user_email"], []).insert(0, resume)
     flash("Resume uploaded and parsed successfully.", "success")
-return redirect(url_for("view_resume", resume_id=backend_resume_id))
+    return redirect(url_for("view_resume", resume_id=backend_resume_id))
 
 
 @app.route("/matching", methods=["GET", "POST"])
