@@ -1,328 +1,609 @@
-# Resume Analyzer for College Placements
+# Resume Analyzer for College Placements - Frontend
 
-IT314 Software Engineering · Group 26
+**IT314 - Software Engineering | Group 26**
 
----
+A Flask web application that helps students upload and understand their resumes, review a preliminary readiness score, identify improvement areas, and compare their skills with job descriptions and sample opportunities. Placement staff can view summary reports and record their own reviews. Administrators manage access, retention, and fairness checks.
 
-# Sprint 1 — User Access & Resume Upload
+This README covers **Sprints 1-7** and describes the current frontend code, including its implementation limits.
 
-**EPIC 1:** User Access & Resume Upload
-**Goal:** Students can securely access the system, upload their resumes, have the content processed, and get a clear explanation when a file is invalid or unreadable.
-**User stories:** US-01 User login and account access · US-02 Upload resume · US-03 Parse uploaded resume · US-04 Handle invalid resume
-**Requirement IDs covered:** FR-16, FR-01, NFR-01, FR-02, FR-14, NFR-06
+## Contents
 
-## Run it
+- [Application scope](#application-scope)
+- [Technology stack](#technology-stack)
+- [Setup and running](#setup-and-running)
+- [Accounts and permissions](#accounts-and-permissions)
+- [Project structure](#project-structure)
+- [Sprint summary](#sprint-summary)
+- [Sprint 1 - User Access and Resume Upload](#sprint-1---user-access-and-resume-upload)
+- [Sprint 2 - Resume Analysis and Scoring](#sprint-2---resume-analysis-and-scoring)
+- [Sprint 3 - Feedback and Explainability](#sprint-3---feedback-and-explainability)
+- [Sprint 4 - Job and Internship Matching](#sprint-4---job-and-internship-matching)
+- [Sprint 5 - Placement Staff Access and Reporting](#sprint-5---placement-staff-access-and-reporting)
+- [Sprint 6 - Security, Privacy, and Responsible Use](#sprint-6---security-privacy-and-responsible-use)
+- [Sprint 7 - System Quality and Maintainability](#sprint-7---system-quality-and-maintainability)
+- [Application routes](#application-routes)
+- [Testing](#testing)
+- [Configuration](#configuration)
+- [UI and accessibility](#ui-and-accessibility)
+- [Demonstration walkthrough](#demonstration-walkthrough)
+- [Known limitations and remaining work](#known-limitations-and-remaining-work)
+- [Troubleshooting](#troubleshooting)
+
+## Application scope
+
+The `frontend/` directory is a standalone, server-rendered Flask application. It includes its own authentication, resume parsing, scoring, matching, staff views, and administrative functions.
+
+- `app.py` handles requests, permissions, application records, scoring, and matching.
+- `resume_parser.py` validates files, extracts text, identifies sections, and extracts contact details.
+- `fairness.py` checks whether changing selected personal details changes scoring or matching results.
+- Jinja2 templates render the pages; CSS and JavaScript provide presentation and interaction.
+
+The main student workflow is:
+
+```text
+Register / log in
+    -> Give consent and upload a resume
+    -> Validate the file and extract readable text
+    -> Identify sections, contact details, and known skills
+    -> Display the readiness checklist, score, and explanations
+    -> Optionally compare a job description or view sample opportunities
+    -> Improve the resume outside the app and upload it again
+```
+
+**Storage:** Account records, resume metadata, reviews, and logs are held in memory and reset when the Flask process restarts. Uploaded files are stored separately on disk under `frontend/uploads/`. A restart does not automatically remove those files.
+
+**Backend relationship:** The repository also contains a separate FastAPI backend. This Flask application's current routes do not call that backend or use its PostgreSQL persistence. Backend NLP features should not be assumed to be available in the frontend merely because they exist elsewhere in the repository.
+
+## Technology stack
+
+| Component | Technology / purpose |
+|---|---|
+| Application server | Python and Flask |
+| Page rendering | Jinja2 |
+| Presentation | HTML, CSS, and JavaScript |
+| Password handling | Werkzeug password hashing |
+| PDF text extraction | `pypdf` |
+| DOCX extraction | `python-docx` |
+| Automated tests | `pytest` and the Flask test client |
+| Current application storage | Python dictionaries/lists and private uploaded files |
+
+Install the dependencies listed in [requirements.txt](requirements.txt). No Node.js build step is required for this frontend.
+
+## Setup and running
+
+Run these commands from the repository root.
+
+### macOS / Linux
 
 ```bash
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r frontend/requirements.txt
+cd frontend
 python app.py
 ```
 
-Open http://127.0.0.1:5000 to see the landing page, then click **Get Started** or **Log In**.
+### Windows PowerShell
 
-| Account | Email | Password | Role tab |
-|---|---|---|---|
-| Placement officer | officer@dau.ac.in | Password@123 | Placement Officer |
-
-Students create their own account with **Sign Up**.
-
-## Run the tests
-
-```bash
-pytest -v
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r frontend/requirements.txt
+cd frontend
+python app.py
 ```
 
-35 acceptance tests, grouped by user story. They use the files in `sample_resumes/`.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000). Stop the server with `Ctrl+C`.
+
+The upload directory is created automatically. Running this frontend does not require starting the separate backend or configuring a database.
+
+`python app.py` enables Flask debug mode for local development. The source also contains a development secret and seeded demonstration accounts; configure these appropriately before any deployment.
+
+## Accounts and permissions
+
+### Local demonstration accounts
+
+| Role | Email | Password | Login role tab |
+|---|---|---|---|
+| Student | Create an account using **Sign Up** | Your chosen password | Student |
+| Placement officer | `officer@dau.ac.in` | `Password@123` | Placement Officer |
+| Administrator | `admin@dau.ac.in` | `Password@123` | Admin |
+
+There is no seeded student or career counselor account. Registration creates student accounts only. An administrator can change an existing account's role through the **Access** page; there is no separate staff-account creation form.
+
+Choose the role tab that matches the account. A correct password with the wrong role tab is rejected. Registration checks email format, but does not verify university ownership or send a verification email.
+
+### Permission matrix
+
+| Action | Student | Placement officer | Career counselor | Admin |
+|---|---|---|---|---|
+| Upload resumes and use job matching | Yes | No | No | No |
+| View staff dashboard and student analysis | No | Yes | Yes | Yes |
+| Record a human student review | No | Yes | Yes | Yes |
+| Change roles or account status | No | No | No | Yes |
+| Run fairness checks and review issues | No | No | No | Yes |
+| View administrative data logs and purge expired records | No | No | No | Yes |
+
+These permissions are enforced by `PERMISSIONS`, `can()`, and `permission_required()` in `app.py`. Own-resume pages and deletion additionally use ownership lookup. Personal-data export and fairness-concern reporting require login. The privacy notice is public.
 
 ## Project structure
 
+```text
+frontend/
+|-- app.py                       # Flask routes, permissions, scoring, matching, records
+|-- resume_parser.py             # File validation, extraction, sections, contact details
+|-- fairness.py                  # Personal-detail variation checks
+|-- requirements.txt
+|-- pytest.ini
+|-- README.md
+|-- Group-26_UI.fig              # UI design artifact
+|-- templates/
+|   |-- base.html
+|   |-- landing.html
+|   |-- register.html
+|   |-- login.html
+|   |-- dashboard.html
+|   |-- resume.html
+|   |-- matching.html
+|   |-- staff_dashboard.html
+|   |-- staff_students.html
+|   |-- staff_analysis.html
+|   |-- admin_access.html
+|   |-- admin_fairness.html
+|   |-- admin_data.html
+|   |-- privacy.html
+|   |-- error.html
+|   `-- _*.html                  # Shared navigation, notices, and other partials
+|-- static/
+|   |-- css/
+|   |   |-- style.css
+|   |   |-- landing.css
+|   |   `-- liquid.css
+|   `-- js/main.js
+|-- sample_resumes/
+|   |-- sample_resume.pdf
+|   |-- sample_resume.docx
+|   |-- scanned_resume.pdf
+|   |-- fake_resume.pdf
+|   `-- protected_resume.pdf
+|-- tests/
+|   |-- conftest.py
+|   |-- test_sprint1.py
+|   |-- test_sprint6.py
+|   `-- test_sprint7.py
+`-- uploads/                    # Created at runtime; not served as static content
 ```
-├── app.py                # Routes: landing, register, login, logout, dashboard, upload, view resume
-├── resume_parser.py      # Validate file → extract text → split into sections
-├── requirements.txt      # Python dependencies
-├── pytest.ini            # Test settings (lets tests import app.py)
-├── templates/            # HTML pages (Jinja2)
-│   ├── base.html         # common layout every page extends (font, background, toasts)
-│   ├── landing.html      # public landing page at /
-│   ├── login.html        # US-01
-│   ├── register.html     # US-01
-│   ├── dashboard.html    # US-02 upload panel + US-04 error panel + history table
-│   ├── resume.html       # US-03 parsed sections and contact details (+ Sprint 2 analysis)
-│   ├── error.html        # 403 / 404 pages
-│   └── _*.html           # small reusable pieces (logo, nav, role tabs)
-├── static/
-│   ├── css/style.css     # layout and components shared by every page
-│   ├── css/landing.css   # landing page only
-│   ├── css/liquid.css    # the Liquid Glass look, loaded last on every page
-│   └── js/main.js        # form helpers, landing animations, glass refraction + pointer light
-├── sample_resumes/       # demo files and test fixtures (see below)
-└── tests/test_sprint1.py # acceptance tests, grouped by user story
-```
 
-`uploads/` is created automatically when the app starts. It holds uploaded resumes, is private (not served to the browser), and is ignored by Git.
+Uploaded resumes can contain personal information. Keep runtime uploads out of source control; the directory's private web location does not itself exclude files from Git.
 
-## Traceability: user story → code → tests
+## Sprint summary
 
-| Story | What was built | Where in the code | Tests (`tests/test_sprint1.py`) |
+Sprint names, story IDs, and requirement IDs follow the repository's [Epics.md](../Epics.md).
+
+| Sprint | Focus | Stories | Current frontend scope |
 |---|---|---|---|
-| **US-01** User login and account access | Sign-up, login with role tabs, logout, protected pages, hashed passwords, generic error on wrong email/password, "Remember this device" | `app.py`: `register()`, `login()`, `logout()`, `login_required`; `login.html`, `register.html` | `TestUS01Login` (14) |
-| **US-02** Upload resume | Drag-and-drop upload, PDF/DOCX only, 5 MB limit, private storage under a random file name, only students can upload | `app.py`: `upload()`, `student_required`; `resume_parser.validate_file()`; `dashboard.html` | `TestUS02Upload` (5) |
-| **US-03** Parse uploaded resume | Text extraction from PDF and DOCX, section detection, contact details, missing-section warning, parsed-resume page | `resume_parser.py`: `extract_text()`, `split_sections()`, `extract_contact()`; `app.py`: `view_resume()`; `resume.html` | `TestUS03Parse` (5) |
-| **US-04** Handle invalid resume | Each failure gets an error code and a plain-English reason in the upload panel; failed attempt is listed with a Retry button; unreadable files are deleted | `resume_parser.ResumeParseError`; `app.py`: `upload_failed()`; error panel in `dashboard.html` | `TestUS04Invalid` (11) |
+| 1 | User access and resume upload | US-01 to US-04 | Registration, login, upload, parsing, and error handling |
+| 2 | Resume analysis and scoring | US-05 to US-07 | Keyword skill groups, five-item checklist, score out of 100 |
+| 3 | Feedback and explainability | US-08 to US-10 | Basic criterion feedback; advanced insight cards remain pending |
+| 4 | Job / internship matching | US-11 to US-13 | Job-description comparison and ranked sample opportunities |
+| 5 | Placement staff access and reporting | US-14 to US-15 | Student analysis, dashboard metrics, and summary tables |
+| 6 | Security, privacy, and responsible use | US-16 to US-19 | Role checks, consent, retention, human reviews, and fairness tools |
+| 7 | System quality and maintainability | US-20 | Separated helpers and frontend regression / edge-case tests |
 
-## Invalid-file cases (US-04)
+The sections below describe current behavior rather than claiming that every acceptance criterion or non-functional requirement has been fully verified.
 
-| Error code | When it happens | Message shown to the student |
+## Sprint 1 - User Access and Resume Upload
+
+**Goal:** Provide account access, accept supported resumes, and explain invalid or unreadable files.
+
+**Requirements:** FR-16, FR-01, NFR-01, FR-02, FR-14, NFR-06.
+
+| Story | Current behavior | Main implementation |
 |---|---|---|
-| `ERR_NO_FILE` | Upload pressed with no file | Please choose a file to upload. |
-| `ERR_FILE_TYPE` | Not .pdf or .docx | Not supported. Please upload a PDF or DOCX file. |
-| `ERR_EMPTY_FILE` | 0-byte file | This file is empty. |
-| `ERR_FILE_TOO_LARGE` | Over 5 MB | Larger than 5 MB. Please compress it and try again. |
-| `ERR_FILE_CORRUPT` | Renamed file (content doesn't match extension) | Content is not a valid PDF/DOCX. It may be corrupted or renamed. |
-| `ERR_PASSWORD_PROTECTED` | Encrypted PDF | Please remove the password and upload again. |
-| `ERR_UNREADABLE` | Damaged file the library can't open | We couldn't read this file. Try exporting it again. |
-| `ERR_NO_TEXT` | Scanned/image-only resume | No readable text was found. Upload a text-based PDF or DOCX. |
+| US-01 - User login and account access | Student registration, role-aware login, logout, protected pages, and remember-device option | `register()`, `login()`, `logout()`, `login_required`; login and registration templates |
+| US-02 - Upload resume | Student-only PDF/DOCX upload, size checks, and storage under a random name | `upload()`, `student_required`, `validate_file()`; `dashboard.html` |
+| US-03 - Parse uploaded resume | Readable text, contact details, section detection, word/page information, and missing-section warnings | `parse_resume()`, `extract_text()`, `split_sections()`, `extract_contact()`; `resume.html` |
+| US-04 - Handle invalid resume | Record a failed attempt, show an error code and explanation, and allow retry | `ResumeParseError`, `upload_failed()`, upload error panel |
 
-## Sample resumes
+### File processing
 
-Used by the tests and for the live demo. Do not delete.
+1. Check consent before the first upload, as added in Sprint 6.
+2. Validate the filename, extension, non-empty content, maximum size, and file signature.
+3. Store the file in `uploads/` under a random UUID-based filename.
+4. Extract text from PDF pages or DOCX paragraphs and tables.
+5. Reject unreadable or password-protected files and text shorter than the parser's minimum of 50 characters.
+6. Identify sections and contact details; save the parsed record in memory.
 
-| File | Expected result |
+The file limit is **5 MiB (`5 * 1024 * 1024` bytes)**, displayed in the UI as **5 MB**. Missing sections produce warnings rather than making an otherwise readable file invalid. A stored file is removed when parsing fails.
+
+### Upload error codes
+
+| Code | Condition / recovery |
 |---|---|
-| `sample_resume.pdf` | Parsed: 6 sections, contact details found |
-| `sample_resume.docx` | Parsed: same content as the PDF |
-| `scanned_resume.pdf` | `ERR_NO_TEXT` (image only, no text layer) |
-| `fake_resume.pdf` | `ERR_FILE_CORRUPT` (text file renamed to .pdf) |
-| `protected_resume.pdf` | `ERR_PASSWORD_PROTECTED` |
+| `ERR_CONSENT_REQUIRED` | Agree to the stated resume use before the first upload |
+| `ERR_NO_FILE` | Select a file with a filename and extension |
+| `ERR_FILE_TYPE` | Upload a supported PDF or DOCX |
+| `ERR_EMPTY_FILE` | Choose a non-empty document |
+| `ERR_FILE_TOO_LARGE` | Reduce the file to the upload limit |
+| `ERR_FILE_CORRUPT` | The file signature does not match the selected format |
+| `ERR_PASSWORD_PROTECTED` | Remove PDF password protection before uploading |
+| `ERR_UNREADABLE` | Export a readable PDF/DOCX and retry |
+| `ERR_NO_TEXT` | Use a text-based document with enough readable content |
 
-## Demo script (≈3 minutes)
+**Tests:** `tests/test_sprint1.py` covers access, registration validation, uploads, parsing, ownership checks, and invalid-file cases. Sprint 6 and 7 tests add related security and edge cases.
 
-1. Open `/dashboard` without logging in → redirected to login (**US-01**).
-2. Log in with a wrong password → "Invalid email or password" (**US-01**).
-3. Sign up as a student, then log in.
-4. Upload `sample_resumes/scanned_resume.pdf` → "No readable text" error with Retry (**US-04**).
-5. Upload `sample_resumes/fake_resume.pdf` → "corrupted or renamed" error (**US-04**).
-6. Click Retry, upload `sample_resumes/sample_resume.pdf` (**US-02**) → parsed sections and contact details (**US-03**).
-7. Log out (**US-01**).
+## Sprint 2 - Resume Analysis and Scoring
 
-## How it works (viva notes)
+**Goal:** Show recognizable skills, a transparent placement-readiness checklist, and a preliminary overall score.
 
-**Flask and templates**
-- Flask is a Python web framework. Each `@app.route` function handles one URL and returns a page.
-- Jinja2 templates put Python data into HTML: `{{ user.name }}`, `{% for r in resumes %}`.
-- Every page `extends "base.html"`, so the shared layout is written once.
+**Requirements:** FR-03, FR-04, DR-01, FR-05, NFR-04, NFR-08.
 
-**US-01 — Login**
-- After login the email is stored in `session`, a cookie signed with `SECRET_KEY` so users can't edit it.
-- `@login_required` is a decorator that redirects to the login page if no one is logged in.
-- Passwords are stored as hashes (`generate_password_hash`), never as plain text.
-- Wrong email and wrong password give the same message so attackers can't find out which accounts exist.
-- Sign-up always creates a student. Officer and admin accounts would be created by the placement cell.
+| Story | Current behavior | Main implementation |
+|---|---|---|
+| US-05 - Extract skills from resume | Detect known keywords and show them in skill groups | `SKILL_KEYWORDS`, `analyze_resume()`; `resume.html` |
+| US-06 - Analyse resume for placement preparation | Evaluate five checklist criteria | `analyze_resume()`; assessment checklist |
+| US-07 - Get an overall resume score | Sum passed criteria into a score out of 100 | `analyze_resume()`; score display |
 
-**US-02 — Upload**
-- `@student_required` blocks other roles on the server (hiding a button isn't security).
-- The file is saved with a random UUID name in `uploads/`, which is not a public folder.
+Skills are grouped into **Programming**, **Frameworks & tools**, **Data & AI**, and **Professional**. Matching is case-insensitive and uses keyword boundaries against detected section content.
 
-**US-03 — Parsing** (`resume_parser.py`)
-1. `validate_file()` checks extension, size, empty file, and the file's first bytes (a real PDF starts with `%PDF-`, a DOCX with `PK`), which catches renamed files.
-2. `extract_text()` uses `pypdf` for PDF and `python-docx` for DOCX.
-3. `split_sections()` goes line by line. A short line matching a known heading (e.g. "Technical Skills") starts a new section; the following lines belong to it.
-4. `extract_contact()` uses regular expressions to find email, phone and LinkedIn/GitHub links.
+### Actual scoring rules
 
-**US-04 — Invalid files**
-- Any problem raises `ResumeParseError(code, message)`.
-- `upload_failed()` records the attempt as Failed, deletes the file, and flashes the message, which the dashboard shows with a Retry button.
+| Criterion | Pass condition | Points |
+|---|---|---|
+| Core resume sections | Both Education and Skills section headings are detected | 20 |
+| Projects | A Projects section is detected | 20 |
+| Experience | An Experience / internship section is detected | 20 |
+| Contact details | Both an email address and a phone number are extracted | 20 |
+| Relevant skills | At least three known skills are detected | 20 |
+| **Maximum** | All five criteria pass | **100** |
 
-**Design language: Liquid Glass (like iOS)**
-- **The material** (`liquid.css`, section 11 "Lock-screen glass"): modelled on the iOS lock-screen music widget. Glass is *lighter* than what's behind it: a milky, heavily blurred pane with a thin bright rim (strongest along the top), a soft glow inside every edge, and clear round lenses for icon buttons. Earlier versions: every surface is frosted glass over a deep night background (blue and teal glows, faint dot grid) — `backdrop-filter: blur() saturate()`, a faint white tint, a bright **specular rim** where light hits the top-left edge, and a thin **rainbow edge** like light through a prism.
-- **Refraction:** on Chrome, Edge, Opera and Brave, the nav bar, the phone tab bar, the sign-in sheet and notifications bend the wallpaper at their edges, like a lens. `main.js` draws a small *displacement map* for each one (red/green pixels = how far to shift the picture behind) and the browser applies it with an SVG `feDisplacementMap` inside `backdrop-filter`. Safari and Firefox don't support that yet, so they show the same frosted glass without bending. Idea from the MIT-licensed [GlassiFy](https://github.com/Saviru/GlassiFy) and [nopde/liquid-glass](https://github.com/nopde/liquid-glass) projects (found via [github.com/topics/liquid-glass-effect](https://github.com/topics/liquid-glass-effect)); re-implemented here, no code copied.
-- **Motion:** buttons and cards use a real spring curve (CSS `linear()` easing) so they overshoot slightly and settle; a soft light follows the pointer across glass; the role switcher's lens stretches while it slides; sheets float in with a blur-to-sharp entrance.
-- **Font:** San Francisco on Apple devices (the system font), Inter elsewhere. 17px body text, Apple's type scale.
-- **Components:** a bright milky-glass primary button with dark text (like iOS "Done"), clear-glass secondary buttons, recessed glass text fields, glass icon tiles, a segmented control for roles, inset grouped lists, and a floating glass tab bar on phones.
-- **Signature:** the yellow highlighter, used only on resume content (section names, "Get placed."), like a marker on paper.
-- **Demo:** the resume-scanning animation is a small timeline in `main.js`: each element has `data-at="N"`, and every step switches on the elements whose number has been reached. It pauses when scrolled off-screen.
+```text
+Score = 20 x number of passed criteria
+```
 
-**Why the animations don't lag**
-- Animations only change `transform` and `opacity`, which the GPU handles without recalculating layout.
-- The wallpaper never moves, so the glass never has to re-blur a changing picture. The expensive refraction is only on the few floating bars; big cards are frosted only.
-- Refraction maps are drawn once and redrawn only when an element changes size.
-- Scroll effects share one listener that updates at most once per frame (`requestAnimationFrame`); reveals use `IntersectionObserver`. Measured: ~60 fps while scrolling and while the demo plays.
-- One Chrome gotcha we fixed: a parent that keeps a finished opacity animation (`animation-fill-mode: both`) stops the glass inside it from seeing what's behind, so those animations use `backwards`.
+| Score | Displayed summary |
+|---|---|
+| 80-100 | Strong foundations |
+| 60 | Good starting point |
+| 0-40 | Several areas to strengthen |
 
-**Accessibility**
-- Text contrast was measured on the real glass (screenshot of the page with the text hidden, then text colour vs the actual pixels behind it): body and secondary text meet WCAG AA (4.5:1). Text that sits straight on the wallpaper gets a soft shadow or a small glass chip.
-- Font sizes are in `rem`, so text grows with the browser's text-size setting. Every page fits a phone screen at 150% and 200% text size.
-- "Reduce transparency" turns the glass solid and switches refraction off, "increase contrast" removes the rainbow edge and deepens the tint, and "reduce motion" stops the animations.
-- Everything works with the keyboard alone, including choosing a resume file. Status always uses a symbol and a word, never colour alone. Error notifications stay until dismissed.
+Because the current score changes in steps of 20, these are the possible summary ranges. Section checks detect headings; they do not establish the quality or truth of the content beneath those headings.
 
-**Security summary:** hashed passwords, signed HTTP-only session cookie, server-side role checks, file-signature validation, size limit, random private file names, and students can only open their own resumes (others get 404).
+The score is a preliminary rule-based checklist, not a validated hiring prediction.
 
-## Definition of Done (Sprint 1)
+**Tests:** There is no dedicated `tests/test_sprint2.py`. Existing fairness tests exercise scoring consistency, and regression tests cover related journeys; these do not establish complete US-05 to US-07 test coverage.
 
-- [x] All four user stories implemented and demoable
-- [x] Automated tests for every story (35 passing: `pytest -v`)
-- [x] Passwords hashed; pages protected on the server, not just hidden in the UI
-- [x] Uploaded files stored outside the public folder under random names
-- [x] Works on desktop and phone screens
-- [x] README explains how to run it
+## Sprint 3 - Feedback and Explainability
 
-## Out of scope after Sprint 1
+**Goal:** Explain the analysis and help students identify improvements.
 
-- Scoring and explanations: Sprints 2–3
-- Job-description matching and the placement-staff dashboard: Sprints 4–5
-- Database and deployment: later sprints
+**Requirements:** FR-06, FR-07, FR-11, NFR-05, NFR-08.
 
-Data is currently kept in memory (`USERS`, `RESUMES` in `app.py`) and resets when the server restarts. Scoring, feedback and job matching build on the `parsed` data that `resume_parser.parse_resume()` already returns.
+| Story | Current frontend behavior |
+|---|---|
+| US-08 - Identify areas that need improvement | Show missing-section warnings and failed readiness criteria |
+| US-09 - Get resume improvement suggestions | Display basic criterion-specific advice, such as adding clear headings, contact details, projects, or relevant experience |
+| US-10 - Understand the score and recommendations | Display criterion explanations, the preliminary score method, and responsible-use guidance |
 
----
+The basic feedback comes from `analyze_resume()` and is rendered in `templates/resume.html` and the staff analysis template.
 
-# Sprint 2 — Resume Analysis & Readiness Score
+### Advanced analysis status
 
-**EPIC 2:** Resume Analysis & Readiness Score
-**Goal:** Students can see which skills their parsed resume shows, which placement-readiness items are present or missing, and a preliminary score out of 100.
-**User stories:** US-05 Skill detection · US-06 Placement readiness checklist · US-07 Preliminary readiness score
-**Requirement IDs covered:** *(add from your backlog)*
+The resume template also contains **Detailed Resume Insights** cards for:
 
-## Run it
+- Resume scoring with component breakdowns.
+- Formatting analysis.
+- Content quality.
+- Prioritized improvement areas.
 
-Same as Sprint 1. No new dependencies.
+These cards currently display **Analysis pending**. `view_resume()` does not supply advanced backend analysis to them. The separate backend contains richer analysis and suggestion services, but this frontend does not integrate those results yet.
+
+**Tests:** There is no dedicated `tests/test_sprint3.py`, and advanced insight rendering is not established as implemented by the existing frontend tests.
+
+## Sprint 4 - Job and Internship Matching
+
+**Goal:** Compare a student's resume with job requirements and show skill matches and gaps.
+
+**Requirements:** FR-08, FR-09, FR-10, DR-02, DR-03, DR-04.
+
+| Story | Current behavior | Main implementation |
+|---|---|---|
+| US-11 - Compare resume with a job description | Select a parsed resume and submit a pasted job description | `matching()`, `compare_skills()`; `matching.html` |
+| US-12 - Find relevant job or internship opportunities | Rank three built-in sample opportunities by match percentage | `OPPORTUNITIES`, `matching()` |
+| US-13 - View matching and missing skills | Show required, matched, and missing keywords with a percentage | `compare_skills()`; match-result template |
+
+### Matching method
+
+1. Find known skill keywords in the job description.
+2. Find which of those keywords also occur in the selected resume's section text.
+3. Mark the remaining recognized requirements as missing skills.
+4. Calculate:
+
+```text
+Match percentage = round(100 x matched recognized skills / recognized required skills)
+```
+
+If the job description contains no recognized required skills, the result is **0%**. A comparison requires a parsed resume and a non-empty job description. Sample opportunities are ranked by descending match percentage, with title used to break ties.
+
+The three built-in roles are **Software Engineering Intern**, **Junior Data Analyst**, and **Frontend Developer Intern**. They are demonstration entries, not a live vacancy feed. This frontend does not perform semantic matching or distinguish required from preferred skills.
+
+**Tests:** `tests/test_sprint7.py` includes matching with and without a resume. `tests/test_sprint6.py` checks matching-factor consistency and sensitivity to personal-detail changes. There is no dedicated `tests/test_sprint4.py`.
+
+## Sprint 5 - Placement Staff Access and Reporting
+
+**Goal:** Provide authorized placement staff with student analysis and aggregate preparation reports.
+
+**Requirements:** FR-12, FR-13, DR-05, DR-07.
+
+| Story | Current behavior | Main implementation |
+|---|---|---|
+| US-14 - View student resume analysis | List students, open available parsed resumes, and see scores, skills, and checklist feedback | `staff_students()`, `staff_resume_analysis()`; staff student and analysis templates |
+| US-15 - View placement dashboard and reports | Display counts, average readiness score, common skills, and common improvement areas | `staff_dashboard()`; `staff_dashboard.html` |
+
+The dashboard displays:
+
+- Registered student count.
+- Students with at least one successfully parsed resume.
+- Total successfully parsed resumes.
+- Average score using each student's latest successfully parsed resume.
+- The ten most common detected skills and ten most common failed criteria.
+
+Students without a successfully parsed resume do not contribute a score to the average. Staff student lists are sorted by name. Reports are displayed as on-screen metrics and tables; this frontend does not implement PDF/CSV report export.
+
+Sprint 6 adds access logging, a protected analysis view, and human reviews. Staff can still see the student's name and account email; the view is not fully anonymous.
+
+**Tests:** Sprint 6 tests exercise staff permissions and privacy. Sprint 7 tests cover dashboard redirection, missing students/resumes, and invalid review requests. There is no dedicated `tests/test_sprint5.py`.
+
+## Sprint 6 - Security, Privacy, and Responsible Use
+
+**Goal:** Apply role-based access, protect resume information, keep decisions with people, and investigate unfair results.
+
+**Requirements:** FR-15, NFR-03, NFR-07, NFR-09, DR-06, DR-07, DR-08, DR-09.
+
+| Story | Current behavior | Main implementation |
+|---|---|---|
+| US-16 - Manage role-based access | Permission checks, account activation, role changes, CSRF checks, login throttling, and idle-session handling | `PERMISSIONS`, `permission_required()`, `admin_update_user()`, `security_checks()` |
+| US-17 - Protect student resume data | Consent, private file storage, ownership checks, protected staff views, access logs, personal-data export, deletion, and retention | `upload()`, `find_resume()`, `log_access()`, `download_my_data()`, `delete_resume()`, `purge_expired()` |
+| US-18 - Keep automated results as supporting information | Advisory notices and separately recorded human reviews | `_assist_note.html`, `REVIEW_OPTIONS`, `save_review()` |
+| US-19 - Check scoring and matching for fairness | Re-analysis with altered personal details, issue reporting, and admin review | `fairness.py`, `admin_run_fairness()`, `report_concern()`, `admin_resolve_issue()` |
+
+### Access and session controls
+
+- Passwords are hashed with Werkzeug.
+- Sessions use Flask's signed cookies with HTTP-only and SameSite settings.
+- An account with five recent credential failures must wait until failures leave the ten-minute window before another login is accepted.
+- Sessions without **Remember this device** expire after 30 idle minutes; remembered sessions use the configured seven-day lifetime.
+- POST forms are checked for a session CSRF token.
+- Current role and active status are checked as requests are processed.
+- Admin access changes cannot remove the last active admin; the admin UI also prevents changing one's own access.
+- Responses include frame, content-type, referrer, and content-security-policy protections. Authenticated responses receive `Cache-Control: no-store`.
+
+### Privacy and retention
+
+- Consent is requested before the student's first upload in the current in-memory account state.
+- Staff analysis pages omit the extracted resume phone number, profile links, and full resume text.
+- Opening a student's analysis as staff records an access event that the student can view.
+- **Download all my data** returns selected account fields, resume metadata, section names, extracted contact details, reviews, and staff-view history as JSON. It does not download the original resume files or full extracted text.
+- Deleting a resume removes its uploaded file, resume record, and associated review. Access and audit logs are separate records and are not erased by `delete_resume_record()`.
+- Retention defaults to 365 days and can be configured with `RETENTION_DAYS`.
+- Expiry cleanup is request-driven, checked at most once an hour, and can also be triggered by an admin. There is no independent background scheduler in this frontend.
+
+### Human reviews
+
+Authorized staff can save one current review per resume, including reviewer name, time, and an optional note. Saving again replaces the current review rather than creating a full review history.
+
+Available review decisions are:
+
+- Not reviewed yet.
+- Ready for placement drives.
+- Needs support before drives.
+- Follow up with student.
+
+The application does not automatically reject or shortlist students based on their scores.
+
+### Fairness checks
+
+The check changes selected personal details in copies of resume text and compares the resulting score, checklist, detected skills, and sample-opportunity matches. Differences are recorded as issues for admin review. Logged-in users can also report a concern.
+
+This is a rule-sensitivity check. It does not prove statistical fairness across real demographic groups or guarantee that every possible bias is absent.
+
+**Tests:** `tests/test_sprint6.py` contains `TestUS16Access`, `TestUS17Privacy`, `TestUS18Supporting`, and `TestUS19Fairness`. Sprint 7 adds administrative and review edge cases.
+
+## Sprint 7 - System Quality and Maintainability
+
+**Goal:** Keep the frontend understandable and check that existing behavior survives changes.
+
+**Story:** US-20 - Keep Core Components Maintainable.
+
+**Requirement:** NFR-10.
+
+Current frontend support includes:
+
+- A separate parser module and fairness module.
+- Shared Jinja2 layout, navigation, role tabs, and responsible-use / concern-reporting partials.
+- Reusable authentication and permission decorators.
+- Central helpers for scoring, skill comparison, file deletion, access logging, and retention.
+- Consistent 400, 403, 404, and upload-size error handling.
+- Regression tests for parser edge cases, access failures, matching, staff reviews, and admin operations.
+
+`app.py` still combines routes, in-memory storage, scoring, and matching in one module. Further separation and backend integration remain possible improvements. This sprint does not add a separate student-facing workflow.
+
+**Tests:** `tests/test_sprint7.py`. The separate backend also contains Sprint 7 work, but backend tests and middleware are outside the frontend test result reported here.
+
+## Application routes
+
+Route placeholders identify values supplied by the application.
+
+| Method | Route | Purpose / access |
+|---|---|---|
+| GET | `/` | Public landing page |
+| GET, POST | `/register` | Register a student |
+| GET, POST | `/login` | Log in using matching credentials and role |
+| GET | `/logout` | Clear the session |
+| GET | `/dashboard` | Logged-in dashboard; staff/admin redirect to staff dashboard |
+| POST | `/upload` | Student resume upload |
+| GET | `/resume/<resume_id>` | Own successfully parsed resume |
+| GET, POST | `/matching` | Student sample opportunities and JD comparison |
+| GET | `/staff/dashboard` | Authorized placement summary reports |
+| GET | `/staff/students` | Authorized student list |
+| GET | `/staff/students/<student_email>/resumes/<resume_id>` | Authorized student analysis; logs access |
+| POST | `/staff/students/<student_email>/resumes/<resume_id>/review` | Authorized human review |
+| POST | `/resume/<resume_id>/delete` | Delete an owned resume |
+| GET | `/my-data.json` | Logged-in personal-data JSON export |
+| GET | `/privacy` | Public privacy and analysis-method notice |
+| POST | `/fairness/report` | Logged-in fairness concern |
+| GET | `/admin/access` | Admin access-management page |
+| POST | `/admin/access/<email>` | Admin update of an existing account |
+| GET | `/admin/fairness` | Admin fairness factors, results, and issues |
+| POST | `/admin/fairness/run` | Run the fairness check |
+| POST | `/admin/fairness/<issue_id>/resolve` | Record review of a fairness issue |
+| GET | `/admin/data` | Admin retention information and logs |
+| POST | `/admin/data/purge` | Admin cleanup of expired uploads |
+
+## Testing
+
+### Run the full frontend suite
+
+From the **repository root**, with the virtual environment activated:
 
 ```bash
+python -m pytest -c frontend/pytest.ini frontend/tests -v
+```
+
+Run the full suite from the repository root because a Sprint 7 test reads `frontend/sample_resumes/sample_resume.pdf` relative to the working directory. Running the full suite directly inside `frontend/` can make that fixture path fail.
+
+To run one file from the repository root:
+
+```bash
+python -m pytest -c frontend/pytest.ini frontend/tests/test_sprint1.py -v
+python -m pytest -c frontend/pytest.ini frontend/tests/test_sprint6.py -v
+python -m pytest -c frontend/pytest.ini frontend/tests/test_sprint7.py -v
+```
+
+### Verified result
+
+On **3 December 2026**, the frontend suite was run in an isolated copy using Python 3.13 and the repository-root command:
+
+```text
+114 passed, 1 warning
+```
+
+The warning was a third-party pytest-plugin deprecation warning. This result covers the existing frontend suite only; it is not a backend, browser automation, mutation-testing, performance, or coverage result.
+
+| Test file | Main coverage |
+|---|---|
+| `tests/test_sprint1.py` | Login, registration, uploads, parsing, and invalid-file handling |
+| `tests/test_sprint6.py` | Role permissions, sessions, CSRF, privacy, reviews, and fairness |
+| `tests/test_sprint7.py` | Missing records, parser edge cases, matching, reviews, and admin regressions |
+
+`tests/conftest.py` creates a test student and resets security-related stores. It disables CSRF by default for direct form submissions; specific Sprint 6 tests enable it when checking CSRF behavior.
+
+There are no dedicated frontend test files for Sprints 2-5. Some of their behavior is exercised by other sprint tests, but additional targeted tests are needed before claiming complete story coverage.
+
+### Optional coverage measurement
+
+Coverage requires the additional `pytest-cov` package:
+
+```bash
+python -m pip install pytest-cov
+python -m pytest -c frontend/pytest.ini frontend/tests --cov=app --cov=resume_parser --cov=fairness --cov-report=term-missing --cov-report=html
+```
+
+Inspect the generated report before stating a coverage percentage. No 100% code-coverage claim is made here.
+
+### Sample files
+
+| Sample | Purpose / expected behavior |
+|---|---|
+| `sample_resume.pdf` | Readable PDF for successful processing |
+| `sample_resume.docx` | Readable DOCX for successful processing |
+| `scanned_resume.pdf` | Image-only document; no usable text |
+| `fake_resume.pdf` | Invalid file signature |
+| `protected_resume.pdf` | Password-protected PDF |
+
+Keep these fixtures available for tests and demonstrations.
+
+## Configuration
+
+| Setting | Default | How it is controlled |
+|---|---|---|
+| `SECRET_KEY` | Development fallback in source | `SECRET_KEY` environment variable |
+| `SESSION_COOKIE_SECURE` | Disabled | Set `HTTPS=1` when serving through HTTPS |
+| `RETENTION_DAYS` | `365` | `RETENTION_DAYS` environment variable |
+| `UPLOAD_FOLDER` | `frontend/uploads/` | Flask configuration in `app.py` |
+| File validation limit | 5 MiB | `MAX_FILE_SIZE` in `resume_parser.py` |
+| Request body limit | File limit + 512 KiB | `MAX_CONTENT_LENGTH` in `app.py` |
+| Idle timeout | 30 minutes | `IDLE_TIMEOUT` in `app.py` |
+| Remembered-session lifetime | 7 days | `PERMANENT_SESSION_LIFETIME` in `app.py` |
+| Login failure limit/window | 5 failures / 10 minutes | `LOGIN_LIMIT`, `LOGIN_WINDOW` |
+
+Environment variables are read from the process environment; this frontend does not load a `.env` file automatically. The `HTTPS` flag controls the cookie setting and does not configure a TLS server.
+
+For example, from `frontend/` on macOS/Linux:
+
+```bash
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export RETENTION_DAYS=365
 python app.py
 ```
 
-Sign up and log in as a student, upload `sample_resumes/sample_resume.pdf`, and open the parsed resume page. Below the sections and contact details you will now see the skill groups, the readiness checklist and the score.
+Use a stable configured secret when session continuity is required. The generated example creates a new secret whenever that export command is rerun.
 
-## Run the tests
+## UI and accessibility
 
-```bash
-pytest -v
-```
+The interface uses shared cards, forms, navigation, responsive layouts, and a glass-style visual treatment.
 
-Sprint 1 tests (35) still pass. Add Sprint 2 tests in `tests/test_sprint2.py`, grouped by user story, and update the count here when they are written.
+- `style.css` supplies application layout and components.
+- `landing.css` styles the public landing page.
+- `liquid.css` supplies glass effects and preference-based adjustments.
+- `main.js` handles interactions such as password visibility, form helpers, and decorative motion.
+- Shared templates provide navigation, role selection, advisory notices, and concern forms.
+- The source includes semantic labels, ARIA attributes, and reduced-motion, reduced-transparency, and increased-contrast styles.
 
-## What changed in the project
+These implementation features do not establish a completed accessibility audit, a WCAG conformance level, or a measured frame-rate guarantee. Browser and keyboard testing should be recorded separately.
 
-```
-├── app.py                # + analysis helper: skill groups, checklist, score
-├── templates/resume.html # + skill groups, readiness checklist and score sections
-└── static/css/style.css  # + styles for the new sections
-```
+## Demonstration walkthrough
 
-Nothing else changed: `resume_parser.py` still returns the same `parsed` data, and the analysis reads from it.
+1. Start the frontend and open the landing page.
+2. Register a student and log in using the Student tab.
+3. Upload a scanned or invalid sample to demonstrate a clear error and retry.
+4. Give consent and upload `sample_resumes/sample_resume.pdf`.
+5. Show parsed contact details, sections, skill groups, checklist explanations, and the score.
+6. Point out that advanced insight cards remain pending in this frontend.
+7. Open **Matching**, choose the resume, and paste a job description containing recognizable skills such as Python, SQL, and Flask.
+8. Show matched/missing skills and the ranked sample opportunities.
+9. Log out; log in as the placement officer and open the staff dashboard and student analysis.
+10. Save a human review with an optional note.
+11. Log back in as the student to view the saved review and staff-access history; demonstrate the personal-data JSON export.
+12. Log in as admin to inspect access controls, run the fairness check, review a concern, and view retention/access logs.
 
-## Traceability: user story → code → tests
+Use demonstration accounts and sample resumes for these steps. A fairness-check outcome should be described from the actual displayed run rather than assumed in advance.
 
-| Story | What was built | Where in the code | Tests |
-|---|---|---|---|
-| **US-05** Skill detection | Keyword-based skill detection on the resume text, shown in skill groups | `app.py`: analysis helper; `resume.html`; `style.css` | *(add)* |
-| **US-06** Placement readiness checklist | Five checklist items, each shown as present or missing | `app.py`: analysis helper; `resume.html`; `style.css` | *(add)* |
-| **US-07** Preliminary readiness score | Score out of 100 calculated from the five checklist items | `app.py`: analysis helper; `resume.html`; `style.css` | *(add)* |
+## Known limitations and remaining work
 
-## The five checklist items and the score
+- **In-memory application records:** Registration, metadata, reviews, and logs do not survive a process restart. Uploaded files can remain on disk without their in-memory records.
+- **Separate backend:** PostgreSQL persistence and richer backend NLP are not connected to this Flask application.
+- **Partial Sprint 3 integration:** Advanced scoring, formatting, content-quality, and prioritized-improvement cards show pending states.
+- **Keyword-based analysis:** Skills outside the configured vocabulary or phrased differently can be missed. Checklist scores do not measure overall resume quality.
+- **Document layout limits:** Scanned documents are not handled with OCR; parsing is based on readable text and recognized headings.
+- **Sample opportunity data:** There is no live job feed, application submission, or placement-portal integration.
+- **Limited reports/export:** Staff reports are on-screen; personal-data export is JSON, not a downloadable resume-analysis PDF.
+- **Review storage:** Only the current review per resume is retained by the frontend.
+- **Incomplete verification:** Dedicated Sprint 2-5 tests, measured coverage, browser/GUI testing, mutation testing, performance testing, and broader fairness evaluation require separate evidence.
+- **Development setup:** Debug mode, seeded accounts, and the development secret need deployment-specific changes. This directory does not provide a production deployment configuration.
 
-These items and points are an example based on the Sprint 1 parser. **Check them against your analysis helper in `app.py` and correct them** so the README matches the code.
+## Troubleshooting
 
-| # | Checklist item | Points |
-|---|---|---|
-| 1 | Email address found | 20 |
-| 2 | Phone number found | 20 |
-| 3 | LinkedIn or GitHub link found | 20 |
-| 4 | At least one skill detected | 20 |
-| 5 | All expected sections present (no missing-section warning) | 20 |
-| | **Total** | **100** |
+| Problem | What to check |
+|---|---|
+| `ModuleNotFoundError` | Activate the environment and install `frontend/requirements.txt` using the same Python interpreter |
+| Port 5000 already in use | Stop the other Flask process, or run `python -m flask --app app run --port 5001` from `frontend/` |
+| Correct password rejected | Check the selected role tab, account status, and recent failed attempts |
+| Upload requests fail | Confirm first-upload consent, supported format, file size, readable text, and that the file is not encrypted |
+| Resume sections or skills are missing | Use clear headings and recognize the parser's heading/keyword limits |
+| Form expired / CSRF error | Reload the page and submit the newly rendered form |
+| Account or analysis disappears after restart | Application records are currently held in memory |
+| Advanced insights remain pending | Those cards are not yet connected to backend results |
+| A Sprint 7 test cannot find its sample PDF | Run the frontend suite from the repository root with the command above |
 
-## Demo script (≈2 minutes)
-
-1. Sign up and log in as a student.
-2. Upload `sample_resumes/sample_resume.pdf` and open the parsed resume page.
-3. Point out the skill groups found in the resume (**US-05**).
-4. Point out the checklist: which items pass and which are missing (**US-06**).
-5. Show the score out of 100 and explain that it is the sum of the passed items (**US-07**).
-6. Optionally upload `sample_resume.docx` and show the same result.
-
-## How it works (viva notes)
-
-**US-05 — Skill detection**
-- The parsed resume text is compared against lists of keywords, one list per skill group (for example programming languages, web, databases, tools).
-- A skill is shown when its keyword appears in the text. This is plain keyword matching, not AI, so it can miss skills written in an unusual way.
-
-**US-06 — Readiness checklist**
-- Each checklist item is a yes/no test on data the parser already produced (a contact detail found, a section present, a skill found).
-- Items that fail are shown as missing, so the student knows exactly what to add.
-- Status uses a symbol and a word, never colour alone.
-
-**US-07 — Preliminary score**
-- The score is the sum of the points of the checklist items that pass, out of 100.
-- It is a transparent prototype heuristic. It is **not** an AI assessment and **not** a validated hiring prediction, and the page does not present it as one.
-- Because the rule is a simple sum, a student can see exactly why they got their score.
-
-## Definition of Done (Sprint 2)
-
-- [x] Skill groups, checklist and score shown on the parsed resume page
-- [x] Score method explained; not presented as an AI or hiring prediction
-- [x] No new dependencies; Sprint 1 tests still pass
-- [ ] Automated tests for US-05, US-06 and US-07 *(add, then tick)*
-- [ ] Checked on desktop and phone screens *(confirm, then tick)*
-
-## Out of scope / next sprints
-
-- AI-based explanations and improvement feedback: Sprint 3
-- Job-description matching and the placement-staff dashboard: Sprints 4–5
-- Database and deployment: later sprints
-
----
-
-## Adding this project to another repository
-
-This is a standalone Flask project. To add it to another repository without replacing that repository's files, keep it in a subfolder and run it from that folder. If you are merging into an existing Flask app, integrate the analysis helper, the resume template section and the CSS into that application instead of copying files over blindly.
-
-
----
-
-# Sprint 6 — Security, Privacy & Responsible Use
-
-**EPIC 6:** Security, Privacy & Responsible Use
-**Goal:** Address and verify security, privacy, responsible use and fairness requirements across the system.
-**User stories:** US-16 Manage role-based access · US-17 Protect student resume data · US-18 Keep automated results as supporting information · US-19 Check scoring and matching for fairness
-**Requirement IDs covered:** FR-15, NFR-03, NFR-07, NFR-09, DR-06, DR-07, DR-08, DR-09
-
-The look of the existing pages is unchanged. New parts reuse the same cards, tables, lists and colours.
-
-## Accounts
-
-| Account | Email | Password | Role tab |
-|---|---|---|---|
-| Student | create one with **Sign Up** | | Student |
-| Placement officer | officer@dau.ac.in | Password@123 | Placement Officer |
-| Admin (new) | admin@dau.ac.in | Password@123 | Admin |
-
-## Traceability: user story → code → tests
-
-| Story | What was built | Where in the code | Tests (`tests/test_sprint6.py`) |
-|---|---|---|---|
-| **US-16** Manage role-based access | One permissions table (`PERMISSIONS`) enforced on the server by `permission_required`, shown on the admin's **Access** page · each role sees only its own tabs · admin changes a role or turns an account off, and it applies on the person's next click · always one active admin · CSRF token on every form · 5 wrong passwords → 10-minute wait · logout after 30 idle minutes · security headers | `app.py`: `PERMISSIONS`, `can()`, `permission_required()`, `admin_access()`, `admin_update_user()`, `security_checks()`, `security_headers()`; `admin_access.html`, `_app_nav.html` | `TestUS16Access` (35) |
-| **US-17** Protect student resume data | Consent before the first upload · staff see the analysis only (no phone, links or full text) · every staff view is logged and shown to the student ("Who has seen your analysis") · delete a resume · download all my data · uploads deleted after `RETENTION_DAYS` (365) · admin **Data** page · public **Privacy** page | `app.py`: `upload()`, `log_access()`, `delete_resume()`, `download_my_data()`, `purge_expired()`, `admin_data()`, `privacy()`; `dashboard.html`, `admin_data.html`, `privacy.html` | `TestUS17Privacy` (11) |
-| **US-18** Automated results as supporting information | "Supporting information, not a decision" notice on the score, job match and every staff page · officers record their own review (decision + note, with their name) · no feature rejects, shortlists or filters out by score | `_assist_note.html`; `app.py`: `REVIEW_OPTIONS`, `save_review()`; `staff_analysis.html`, `staff_students.html` | `TestUS18Supporting` (6) |
-| **US-19** Check scoring and matching for fairness | Score and match factors listed (and tested against the code) · fairness check: each resume re-analysed with only a personal detail changed (name, gender, date of birth/religion, address, college, email/phone); score, checklist, skills and every job match must stay identical · differences and "Report it" concerns are recorded as issues the admin reviews | `fairness.py`; `app.py`: `admin_fairness()`, `admin_run_fairness()`, `report_concern()`, `admin_resolve_issue()`; `admin_fairness.html`, `_report_concern.html` | `TestUS19Fairness` (8) |
-
-Also for the final version: the demo student account and the "Demo student" login hint were removed (students sign up; the tests create their own test student), and "Sprint N" labels, the "IT314 · Group 26" footer line, "coming soon" and "prototype data" notes were removed from the pages.
-
-Also fixed: `resume.html` had lost its `{% extends "base.html" %}` header in an earlier merge, so the resume page showed without styles or navigation. The header is restored; the page design is unchanged.
-
-## Run the tests
-
-```bash
-pytest -v
-```
-
-95 tests: 35 for Sprint 1 and 60 for Sprint 6. `tests/conftest.py` switches CSRF tokens off for the Sprint 1 tests (they post forms directly); the Sprint 6 tests switch them on to test them.
-
-## Sprint 6 demo script (≈3 minutes)
-
-1. Sign up and log in as a student → the upload panel asks for consent once (with a **Privacy** link). Upload `sample_resumes/sample_resume.pdf`.
-2. On the result: the "Supporting information, not a decision" notice and **Does a result look unfair? Report it** (**US-18**, **US-19**).
-3. Log in as `officer@dau.ac.in` → only Dashboard, Students and Privacy tabs. Open the student's analysis: no phone or links (**US-17**). Save a review (**US-18**).
-4. Log in as the student → **Who has seen your analysis** lists Priya Shah. Click **Download all my data** (**US-17**).
-5. Log in as `admin@dau.ac.in` → **Access**: change Priya to Student; her staff pages stop working at once (**US-16**). **Fairness → Run Fairness Check**: every check passes; the reported concern is listed for review (**US-19**). **Data**: who opened which analysis (**US-17**).
-6. Type a wrong password 5 times → the 6th try waits 10 minutes (**US-16**).
+For project-wide scope and requirement traceability, see [the root README](../README.md), [Epics.md](../Epics.md), and [User_Stories.md](../User_Stories.md).
