@@ -105,31 +105,16 @@ def save_extraction(resume_id, user_id, extracted_data):
                 (resume_id,),
             )
 
-            # Save unique skills and link them to the resume.
-            for skill_name in unique_skills:
-
+            # Save unique skills and link them to the resume in batched queries.
+            if unique_skills:
                 connection.execute(
                     """
                     INSERT INTO skills (name)
-                    VALUES (%s)
+                    SELECT unnest(%s::text[])
                     ON CONFLICT (name) DO NOTHING
                     """,
-                    (skill_name,),
+                    (unique_skills,),
                 )
-
-                skill_row = connection.execute(
-                    """
-                    SELECT id
-                    FROM skills
-                    WHERE name = %s
-                    """,
-                    (skill_name,),
-                ).fetchone()
-
-                if skill_row is None:
-                    raise RuntimeError(
-                        f"Unable to find skill: {skill_name}"
-                    )
 
                 # Do not overwrite an existing manual skill link.
                 connection.execute(
@@ -140,11 +125,13 @@ def save_extraction(resume_id, user_id, extracted_data):
                         source,
                         confidence
                     )
-                    VALUES (%s, %s, 'extracted', NULL)
+                    SELECT %s, id, 'extracted', NULL
+                    FROM skills
+                    WHERE name = ANY(%s)
                     ON CONFLICT (resume_id, skill_id)
                     DO NOTHING
                     """,
-                    (resume_id, skill_row[0]),
+                    (resume_id, unique_skills),
                 )
 
             # Mark the resume as successfully processed.
@@ -246,6 +233,12 @@ def _extract_modules(analysis_payload: dict) -> dict:
     }
 
 
+def _clamp_score(value) -> float | None:
+    if value is None:
+        return None
+    return round(max(0.0, min(100.0, float(value))), 2)
+
+
 def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
     """Save Sprint 3 NLP Modules A-D results into resume_analyses."""
     resume_id = UUID(str(resume_id))
@@ -256,11 +249,11 @@ def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
     formatting = modules["formatting_analysis"]
     improvement = modules["improvement_areas"]
 
-    overall_score = analysis_payload.get("overall_score")
-    skills_score = (comp.get("skill_visibility") or {}).get("score")
-    projects_score = (comp.get("content_quality") or {}).get("score")
-    education_score = (comp.get("section_completeness") or {}).get("score")
-    formatting_score = formatting.get("formatting_score")
+    overall_score = _clamp_score(analysis_payload.get("overall_score"))
+    skills_score = _clamp_score((comp.get("skill_visibility") or {}).get("score"))
+    projects_score = _clamp_score((comp.get("content_quality") or {}).get("score"))
+    education_score = _clamp_score((comp.get("section_completeness") or {}).get("score"))
+    formatting_score = _clamp_score(formatting.get("formatting_score"))
 
     serialized_payload = json.dumps(analysis_payload, ensure_ascii=False)
     strengths_text = json.dumps(analysis_payload.get("strengths") or [], ensure_ascii=False)

@@ -54,7 +54,7 @@ async def validate_resume(file: UploadFile) -> dict:
                     detail="The file does not appear to be a valid PDF.",
                 )
 
-            reader = PdfReader(BytesIO(content), strict=True)
+            reader = PdfReader(BytesIO(content), strict=False)
 
             if reader.is_encrypted:
                 raise HTTPException(
@@ -103,7 +103,7 @@ def extract_resume_text(content: bytes, extension: str) -> str:
 
     try:
         if extension == ".pdf":
-            reader = PdfReader(BytesIO(content), strict=True)
+            reader = PdfReader(BytesIO(content), strict=False)
 
             if reader.is_encrypted:
                 raise HTTPException(
@@ -120,6 +120,25 @@ def extract_resume_text(content: bytes, extension: str) -> str:
                     text_parts.append(page_text)
 
             extracted_text = "\n".join(text_parts)
+
+            # Fallback to PyMuPDF when pypdf cannot decode text from a valid PDF.
+            if not extracted_text.strip():
+                try:
+                    import pymupdf
+
+                    with pymupdf.open(stream=content, filetype="pdf") as doc:
+                        if doc.is_encrypted:
+                            raise HTTPException(
+                                status_code=400,
+                                detail="Password-protected PDFs are not supported.",
+                            )
+                        extracted_text = "\n".join(
+                            page.get_text("text") or "" for page in doc
+                        )
+                except HTTPException:
+                    raise
+                except Exception:
+                    pass
 
         elif extension == ".docx":
             document = Document(BytesIO(content))
@@ -173,21 +192,44 @@ STORAGE_LOCAL_FALLBACK = Path(__file__).resolve().parents[2] / "storage" / "resu
 
 
 def _supabase_storage_config():
-    url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "resumes").strip() or "resumes"
     return url, key, bucket
 
 
-def _supabase_headers(key: str, content_type: str | None = None) -> dict:
-    headers = {
-        "Authorization": f"Bearer {key}",
-        "apikey": key,
-    }
+def _is_jwt_key(key: str) -> bool:
+    return key.count(".") == 2 and not key.startswith("sb_secret_")
+
+
+def _supabase_headers(
+    key: str,
+    content_type: str | None = None,
+    *,
+    upsert: bool = False,
+) -> dict:
+    headers = {"apikey": key}
+    if _is_jwt_key(key):
+        headers["Authorization"] = f"Bearer {key}"
     if content_type:
         headers["Content-Type"] = content_type
+    if upsert:
         headers["x-upsert"] = "true"
     return headers
+
+
+def _ensure_private_bucket(url: str, key: str, bucket: str) -> bool:
+    """Create the private Supabase Storage bucket if it does not exist."""
+    try:
+        resp = httpx.post(
+            f"{url}/storage/v1/bucket",
+            json={"id": bucket, "name": bucket, "public": False},
+            headers=_supabase_headers(key, content_type="application/json"),
+            timeout=15.0,
+        )
+        return resp.status_code in (200, 201, 409)
+    except httpx.HTTPError:
+        return False
 
 
 def upload_file_to_storage(storage_key: str, content: bytes, extension: str) -> None:
@@ -204,12 +246,18 @@ def upload_file_to_storage(storage_key: str, content: bytes, extension: str) -> 
         else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
     endpoint = f"{url}/storage/v1/object/{bucket}/{storage_key}"
-    resp = httpx.post(
-        endpoint,
-        content=content,
-        headers=_supabase_headers(key, content_type=mime),
-        timeout=30.0,
-    )
+    headers = _supabase_headers(key, content_type=mime, upsert=True)
+    try:
+        resp = httpx.post(endpoint, content=content, headers=headers, timeout=30.0)
+        if resp.status_code in (400, 404) and "bucket not found" in resp.text.lower():
+            if _ensure_private_bucket(url, key, bucket):
+                resp = httpx.post(endpoint, content=content, headers=headers, timeout=30.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to upload resume to Supabase Storage ({type(exc).__name__}).",
+        ) from exc
+
     if resp.status_code not in (200, 201):
         raise HTTPException(
             status_code=502,
@@ -226,9 +274,24 @@ def download_file_from_storage(storage_key: str) -> bytes:
             raise HTTPException(status_code=404, detail="Uploaded resume file not found.")
         return local_path.read_bytes()
 
-    endpoint = f"{url}/storage/v1/object/authenticated/{bucket}/{storage_key}"
-    resp = httpx.get(endpoint, headers=_supabase_headers(key), timeout=30.0)
-    if resp.status_code == 404:
+    headers = _supabase_headers(key)
+    primary_endpoint = f"{url}/storage/v1/object/{bucket}/{storage_key}"
+    fallback_endpoint = f"{url}/storage/v1/object/authenticated/{bucket}/{storage_key}"
+    try:
+        resp = httpx.get(primary_endpoint, headers=headers, timeout=30.0)
+        if resp.status_code in (401, 403):
+            resp = httpx.get(fallback_endpoint, headers=headers, timeout=30.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to download resume from Supabase Storage ({type(exc).__name__}).",
+        ) from exc
+
+    body_lower = resp.text.lower()
+    if resp.status_code == 404 or (
+        resp.status_code == 400
+        and any(marker in body_lower for marker in ("not_found", "object not found", "nosuchkey", '"404"'))
+    ):
         raise HTTPException(status_code=404, detail="Uploaded resume file not found in storage.")
     if resp.status_code != 200:
         raise HTTPException(
@@ -246,7 +309,13 @@ def delete_file_from_storage(storage_key: str) -> None:
         return
 
     endpoint = f"{url}/storage/v1/object/{bucket}/{storage_key}"
-    resp = httpx.delete(endpoint, headers=_supabase_headers(key), timeout=20.0)
+    try:
+        resp = httpx.delete(endpoint, headers=_supabase_headers(key), timeout=20.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to delete resume from Supabase Storage ({type(exc).__name__}).",
+        ) from exc
     if resp.status_code not in (200, 204, 404):
         raise HTTPException(
             status_code=502,
