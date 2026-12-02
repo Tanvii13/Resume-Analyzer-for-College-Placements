@@ -752,16 +752,26 @@ def upload():
     }
     RESUMES.setdefault(session["user_email"], []).insert(0, resume)
     flash("Resume uploaded and parsed successfully.", "success")
-    return redirect(url_for("view_resume", resume_id=resume["id"]))
+return redirect(url_for("view_resume", resume_id=backend_resume_id))
 
 
 @app.route("/matching", methods=["GET", "POST"])
 @login_required
 @permission_required("job_match")
 def matching():
-    resumes = [r for r in RESUMES.get(session["user_email"], []) if r["status"] == "Parsed"]
+    saved_resumes = get_saved_resumes()
+    if saved_resumes is not None:
+        resumes = saved_resumes
+    else:
+        resumes = [r for r in RESUMES.get(session["user_email"], []) if r["status"] == "Parsed"]
     selected_id = request.values.get("resume_id", "")
     resume = next((r for r in resumes if r["id"] == selected_id), resumes[0] if resumes else None)
+    if resume and not resume.get("parsed"):
+        parsed_data, _ = get_resume_details(resume["id"])
+        if parsed_data:
+            resume = {**resume, "parsed": parsed_data}
+        else:
+            resume = None
     result = None
     job_text = request.form.get("job_description", "").strip() if request.method == "POST" else ""
     if request.method == "POST":
