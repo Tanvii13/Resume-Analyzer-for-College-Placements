@@ -774,6 +774,40 @@ def compare_skills(resume, description):
 
 
 
+@app.route("/resume/<resume_id>/run-analysis", methods=["POST"])
+@login_required
+@student_required
+def run_resume_analysis(resume_id):
+    local_resume = find_resume(resume_id)
+
+    if local_resume:
+        backend_id = local_resume.get("backend_resume_id")
+        if not backend_id:
+            abort(404)
+    else:
+        saved_resumes = get_saved_resumes()
+        if saved_resumes is None:
+            abort(503)
+        if not any(r["id"] == resume_id for r in saved_resumes):
+            abort(404)
+        backend_id = resume_id
+
+    response = api(
+        "POST",
+        f"/resumes/{backend_id}/analyze",
+        token=session["access_token"],
+    )
+
+    if response.status_code == 200:
+        flash("Detailed resume analysis completed.", "success")
+    else:
+        flash(
+            f"Resume analysis failed (HTTP {response.status_code}).",
+            "warning",
+        )
+
+    return redirect(url_for("view_resume", resume_id=resume_id))
+
 @app.route("/resume/<resume_id>")
 @login_required
 def view_resume(resume_id):
