@@ -89,7 +89,7 @@ async def validate_resume(file: UploadFile) -> dict:
         "content": content,
     }
 
-   
+
 def extract_resume_text(content: bytes, extension: str) -> str:
     """
     Extract readable text from PDF or DOCX resume files.
@@ -98,7 +98,7 @@ def extract_resume_text(content: bytes, extension: str) -> str:
     if not content:
         raise HTTPException(
             status_code=400,
-            detail="Resume file is empty."
+            detail="Resume file is empty.",
         )
 
     try:
@@ -108,7 +108,7 @@ def extract_resume_text(content: bytes, extension: str) -> str:
             if reader.is_encrypted:
                 raise HTTPException(
                     status_code=400,
-                    detail="Password-protected PDFs are not supported."
+                    detail="Password-protected PDFs are not supported.",
                 )
 
             text_parts = []
@@ -143,13 +143,13 @@ def extract_resume_text(content: bytes, extension: str) -> str:
         else:
             raise HTTPException(
                 status_code=415,
-                detail="Unsupported resume format."
+                detail="Unsupported resume format.",
             )
 
         if not extracted_text.strip():
             raise HTTPException(
                 status_code=422,
-                detail="No readable text found in the resume."
+                detail="No readable text found in the resume.",
             )
 
         return extracted_text.strip()
@@ -160,8 +160,10 @@ def extract_resume_text(content: bytes, extension: str) -> str:
     except (PdfReadError, BadZipFile, ValueError, KeyError, OSError) as exc:
         raise HTTPException(
             status_code=422,
-            detail="Unable to extract text from the resume."
+            detail="Unable to extract text from the resume.",
         ) from exc
+
+
 # =====================================================================
 # Private Supabase Storage Integration (uses httpx — already installed)
 # Falls back to local disk ONLY when SUPABASE_URL is unset (for pytest).
@@ -211,7 +213,7 @@ def upload_file_to_storage(storage_key: str, content: bytes, extension: str) -> 
     if resp.status_code not in (200, 201):
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to upload resume to Supabase Storage ({resp.status_code}).",
+            detail=f"Failed to upload resume to Supabase Storage ({resp.status_code}): {resp.text[:200]}",
         )
 
 
@@ -231,7 +233,7 @@ def download_file_from_storage(storage_key: str) -> bytes:
     if resp.status_code != 200:
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to download resume from Supabase Storage ({resp.status_code}).",
+            detail=f"Failed to download resume from Supabase Storage ({resp.status_code}): {resp.text[:200]}",
         )
     return resp.content
 
@@ -248,5 +250,5 @@ def delete_file_from_storage(storage_key: str) -> None:
     if resp.status_code not in (200, 204, 404):
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to delete resume from Supabase Storage ({resp.status_code}).",
+            detail=f"Failed to delete resume from Supabase Storage ({resp.status_code}): {resp.text[:200]}",
         )
