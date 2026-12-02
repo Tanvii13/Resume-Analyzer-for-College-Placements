@@ -140,11 +140,30 @@ def api(method, path, *, token=None, **kwargs):
         abort(503)
 
     if result.status_code >= 500 or result.is_redirect:
+        error_category = "unavailable"
+
+        try:
+            payload = result.json()
+            detail = payload.get("detail", "") if isinstance(payload, dict) else ""
+
+            if isinstance(detail, str):
+                if "Failed to download resume from Supabase Storage" in detail:
+                    error_category = "supabase_storage_download"
+                elif "Failed to upload resume to Supabase Storage" in detail:
+                    error_category = "supabase_storage_upload"
+                elif "Failed to delete resume from Supabase Storage" in detail:
+                    error_category = "supabase_storage_delete"
+                else:
+                    error_category = "other_backend_error"
+        except ValueError:
+            error_category = "non_json_backend_response"
+
         app.logger.error(
-            "Backend request failed: %s %s -> HTTP %s",
+            "Backend request failed: %s %s -> HTTP %s; category=%s",
             method,
             path,
             result.status_code,
+            error_category,
         )
         abort(503)
 
