@@ -9,6 +9,7 @@ high precision and zero fabrication.
 """
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -120,6 +121,32 @@ def _clean_url(raw_url: str) -> str:
         url = "https://" + url
     # Strip trailing slash
     return url.rstrip("/")
+
+
+@lru_cache(maxsize=1)
+def _known_single_terms() -> frozenset:
+    """Lower-cased skill names and aliases from the curated taxonomy."""
+    from app.nlp.taxonomy import load_skill_aliases, load_skills_taxonomy
+
+    terms = set()
+    for skill in load_skills_taxonomy().get("skills", []):
+        name = skill.get("name") if isinstance(skill, dict) else skill
+        if name:
+            terms.add(str(name).lower())
+        for alias in (skill.get("aliases", []) if isinstance(skill, dict) else []):
+            terms.add(str(alias).lower())
+    for alias, canonical in load_skill_aliases().get("aliases", {}).items():
+        terms.add(alias.lower())
+        terms.add(str(canonical).lower())
+    return frozenset(terms)
+
+
+def _is_known_term(word: str) -> bool:
+    """True when a single word is a known skill or a section heading, so it cannot be a name."""
+    from app.nlp.sections import classify_heading
+
+    w = word.strip().strip(".,").lower()
+    return w in _known_single_terms() or classify_heading(word) is not None
 
 
 class ContactExtractor(BaseExtractor):
@@ -309,7 +336,8 @@ class ContactExtractor(BaseExtractor):
             return False
         is_title = all(w[0].isupper() for w in cased if w)
         is_upper = candidate.isupper()
-        if len(words) == 1 and len(candidate) < 3:
+        if len(words) == 1 and (len(candidate) < 3 or _is_known_term(candidate)):
+            # A single word that is a skill (e.g. "Python") or a section heading is not a name.
             return False
 
         return is_title or is_upper
