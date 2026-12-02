@@ -22,6 +22,25 @@ erDiagram
     RESUMES ||--o{ STAFF_RESUME_ACCESS_LOG : accessed_via
     RESUME_ANALYSES ||--o{ STAFF_RESUME_ACCESS_LOG : logged_in
     USERS ||--o{ PLACEMENT_REPORTS : generates
+    USERS ||--o{ ROLE_CHANGE_LOG : "role changed"
+    USERS ||--o{ ROLE_CHANGE_LOG : "changed by"
+    ROLES ||--o{ ROLE_CHANGE_LOG : recorded_in
+    USERS ||--o{ PLACEMENT_DECISIONS : decides
+    USERS ||--o{ PLACEMENT_DECISIONS : "decided for"
+    RESUMES ||--o{ PLACEMENT_DECISIONS : subject_of
+    RESUME_ANALYSES ||--o{ PLACEMENT_DECISIONS : informed
+    RESUME_ANALYSES ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    RESUME_JD_COMPARISONS ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "flagged by"
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "reviewed by"
+    USERS ||--o{ COUNSELOR_RESUME_REVIEWS : reviews
+    USERS ||--o{ COUNSELOR_RESUME_REVIEWS : "reviewed for"
+    RESUMES ||--o{ COUNSELOR_RESUME_REVIEWS : reviewed_in
+    USERS ||--o{ ROLE_CHANGE_AUDIT_LOG : "acts on"
+    USERS ||--o{ ROLE_CHANGE_AUDIT_LOG : "target of"
+    USERS ||--o| CANDIDATE_GOVERNANCE_STATE : has_state
+    USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "candidate in"
+    USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "acts in"
 
     USERS {
         uuid id PK
@@ -51,6 +70,7 @@ erDiagram
         text error_message
         timestamptz uploaded_at
         timestamptz processed_at
+        timestamptz retention_expires_at
     }
     RESUME_SECTIONS {
         uuid id PK
@@ -179,4 +199,72 @@ erDiagram
         jsonb report_data
         timestamptz generated_at
         boolean is_archived
+    }
+    ROLE_CHANGE_LOG {
+        uuid id PK
+        uuid user_id FK
+        smallint role_id FK
+        uuid changed_by FK
+        varchar change_type
+        timestamptz changed_at
+    }
+    PLACEMENT_DECISIONS {
+        uuid id PK
+        uuid student_user_id FK
+        uuid resume_id FK
+        uuid analysis_id FK
+        uuid decided_by FK
+        varchar decision
+        text decision_notes
+        timestamptz decided_at
+    }
+    FAIRNESS_REVIEW_FLAGS {
+        uuid id PK
+        uuid analysis_id FK
+        uuid comparison_id FK
+        uuid flagged_by FK
+        varchar concern_type
+        text description
+        varchar status
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+        timestamptz flagged_at
+    }
+    COUNSELOR_RESUME_REVIEWS {
+        uuid id PK
+        uuid reviewer_user_id FK
+        uuid student_user_id FK
+        uuid resume_id FK
+        varchar status
+        text notes
+        timestamptz reviewed_at
+    }
+    ROLE_CHANGE_AUDIT_LOG {
+        uuid id PK
+        uuid actor_user_id FK
+        uuid target_user_id FK
+        varchar old_role
+        varchar new_role
+        varchar action
+        timestamptz created_at
+    }
+    CANDIDATE_GOVERNANCE_STATE {
+        uuid candidate_user_id PK, FK
+        varchar current_state
+        numeric latest_advisory_score
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    CANDIDATE_GOVERNANCE_AUDIT {
+        uuid id PK
+        uuid candidate_user_id FK
+        uuid actor_user_id FK
+        varchar event_type
+        varchar previous_state
+        varchar new_state
+        numeric advisory_score
+        text rationale
+        boolean is_human_override
+        jsonb advisory_metadata
+        timestamptz recorded_at
     }

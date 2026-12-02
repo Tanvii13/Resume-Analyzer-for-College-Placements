@@ -254,7 +254,7 @@ async def extract_resume(
     resume_id: str,
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """
+        """
     Extract skills, education, projects, and experience
     from an uploaded resume and save them in PostgreSQL.
     """
