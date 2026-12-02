@@ -175,6 +175,20 @@ from app.nlp.placement_reports import (
     StudentRecord,
     build_placement_report,
 )
+from app.nlp.responsible_use import (
+    RESPONSIBLE_USE_VERSION,
+    InformationSufficiency,
+    ResponsibleUseBuilder,
+    ResponsibleUseNotice,
+    find_prohibited_claims,
+)
+from app.nlp.fairness import (
+    FAIRNESS_EVALUATOR_VERSION,
+    PERTURBATIONS,
+    FairnessEvaluator,
+    FairnessReport,
+    evaluate_fairness,
+)
 
 __all__ = [  # noqa: RUF022
     # Preprocessing (Module A)
@@ -337,4 +351,16 @@ __all__ = [  # noqa: RUF022
     "JobMatchResult",
     "ResumeJobMatcher",
     "match_resume_to_job",
+    # Responsible use of automated results (Sprint 6 Module C)
+    "RESPONSIBLE_USE_VERSION",
+    "InformationSufficiency",
+    "ResponsibleUseBuilder",
+    "ResponsibleUseNotice",
+    "find_prohibited_claims",
+    # Fairness evaluation (Sprint 6 Module D)
+    "FAIRNESS_EVALUATOR_VERSION",
+    "PERTURBATIONS",
+    "FairnessEvaluator",
+    "FairnessReport",
+    "evaluate_fairness",
 ]

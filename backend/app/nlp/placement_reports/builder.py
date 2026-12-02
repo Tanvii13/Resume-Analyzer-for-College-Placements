@@ -509,7 +509,9 @@ class PlacementReportBuilder:
 
     def _limitations(self, r: PlacementReport) -> list[str]:
         c = r.coverage
-        out = []
+        # Sprint 6 (US-18): always state what the scores are, so the report is not read as ability data.
+        out = ["Scores describe resume documents, not students' ability, and do not predict placement outcomes; "
+               "use them to plan training, not to judge individual students or groups."]
         if c.students_analyzed == 0:
             out.append("No analysed resumes were supplied, so no readiness statistics are available.")
         elif c.students_analyzed < LARGE_COHORT:
@@ -558,7 +560,6 @@ class PlacementReportBuilder:
                                              p.contact.linkedin_url, p.contact.github_url]))
             if r.analysis is not None:
                 needles.add(r.analysis.filename)
-            needles.update(f.candidate_name for f in r.job_fits if f.candidate_name)
         leaks = []
         for n in needles:
             n = (n or "").strip().lower()

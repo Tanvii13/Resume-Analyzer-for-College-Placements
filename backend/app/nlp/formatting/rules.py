@@ -651,6 +651,13 @@ class ResumeConsistencyChecker:
         r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)['’]\s*\d{2}\b",
         re.IGNORECASE,
     )
+    # Sprint 6 fairness (US-19): a date of birth is personal data, not a timeline entry.
+    # Counting it made a resume that lists a DOB lose formatting points, so such lines
+    # are excluded from the date-consistency check.
+    _PERSONAL_DATE_LINE = re.compile(
+        r"^\s*(?:[-*•]\s*)?(?:d\.?\s*o\.?\s*b\.?|date\s+of\s+birth|birth\s*date|born(?:\s+on)?)\b.*$",
+        re.IGNORECASE | re.MULTILINE,
+    )
 
     def check(
         self,
@@ -664,10 +671,11 @@ class ResumeConsistencyChecker:
         # ---------------------------------------------------------------------
         # 4.1 Inconsistent Date Representations
         # ---------------------------------------------------------------------
-        has_month_name = bool(self._MONTH_NAME_DATE.search(raw_text))
-        has_slash_numeric = bool(self._NUMERIC_SLASH_DATE.search(raw_text))
-        has_dash_numeric = bool(self._NUMERIC_DASH_DATE.search(raw_text))
-        has_apostrophe = bool(self._APOSTROPHE_DATE.search(raw_text))
+        timeline_text = self._PERSONAL_DATE_LINE.sub("", raw_text)
+        has_month_name = bool(self._MONTH_NAME_DATE.search(timeline_text))
+        has_slash_numeric = bool(self._NUMERIC_SLASH_DATE.search(timeline_text))
+        has_dash_numeric = bool(self._NUMERIC_DASH_DATE.search(timeline_text))
+        has_apostrophe = bool(self._APOSTROPHE_DATE.search(timeline_text))
 
         detected_date_styles = []
         if has_month_name:

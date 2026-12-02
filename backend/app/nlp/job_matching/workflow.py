@@ -50,6 +50,9 @@ from app.nlp.job_matching.skill_gap_schemas import (
     SkillGapStatus,
 )
 from app.nlp.pipeline import ResumeNLPPipeline
+from app.nlp.privacy import safe_failure_message
+from app.nlp.responsible_use import RESPONSIBLE_USE_VERSION, ResponsibleUseBuilder
+from app.nlp.responsible_use.schemas import ResponsibleUseNotice
 from app.nlp.schemas import CandidateProfile
 
 T = TypeVar("T")
@@ -78,7 +81,6 @@ class JobFitReport(BaseModel):
     """Result of comparing one resume with one job description (US-11, US-13)."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
-    candidate_name: str | None = None
     job: ParsedJobDescription | None = None
     match: JobMatchResult | None = None
     skill_gap: SkillGapReport | None = None
@@ -90,6 +92,9 @@ class JobFitReport(BaseModel):
     jd_clean_text: str = ""
     metadata: WorkflowMetadata = Field(default_factory=WorkflowMetadata)
     workflow_version: str = WORKFLOW_VERSION
+    responsible_use: ResponsibleUseNotice | None = Field(
+        None, description="Sprint 6 (US-18): match is requirement coverage, not a hiring probability"
+    )
 
     # -- adapters for the backend's existing response models --------------
 
@@ -167,8 +172,6 @@ class JobMatchingWorkflow:
 
         profile = self._run("resume", meta, lambda: self._profile(resume, filename))
         parsed = self._run("job_description", meta, lambda: self._job(job, job_id))
-        if profile is not None:
-            report.candidate_name = profile.contact.full_name
         jd_text = job if isinstance(job, str) else (job.get("description") if isinstance(job, dict)
                                                     else getattr(job, "description", None))
         if jd_text:
@@ -200,6 +203,14 @@ class JobMatchingWorkflow:
 
         if not report.summary:
             report.summary = "The comparison could not be completed; see metadata.errors."
+        # Sprint 6 Module C (US-18). Not a workflow stage, so `stage_status` keeps its Sprint 4 shape.
+        try:
+            report.responsible_use = ResponsibleUseBuilder().for_job_match(
+                report.match, job=report.job, skill_gap=report.skill_gap, relevance_score=report.relevance_score)
+        except Exception as exc:  # noqa: BLE001 - guidance must never break the comparison
+            meta.errors.append(WorkflowError(
+                stage="responsible_use", error_type="exception",
+                message=safe_failure_message("responsible_use", exc)))
         meta.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
         return report
 
@@ -254,6 +265,7 @@ class JobMatchingWorkflow:
             "matcher": MATCHER_ENGINE_VERSION,
             "skill_gap": SKILL_GAP_ANALYZER_VERSION,
             "ranker": RANKER_VERSION,
+            "responsible_use": RESPONSIBLE_USE_VERSION,
         })
 
     @staticmethod
@@ -266,13 +278,15 @@ class JobMatchingWorkflow:
         except ValidationError as exc:
             meta.stage_status[stage] = "failed"
             meta.errors.append(WorkflowError(
-                stage=stage, error_type="validation_error", message=str(exc).splitlines()[0],
-                details=[{k: v for k, v in e.items() if k in ("loc", "msg", "type")} for e in exc.errors()],
+                stage=stage, error_type="validation_error", message=safe_failure_message(stage, exc),
+                details=[{k: v for k, v in e.items() if k in ("loc", "type")} for e in exc.errors()],
             ))
             return None
         except Exception as exc:  # noqa: BLE001 - isolate stage failures
             meta.stage_status[stage] = "failed"
-            meta.errors.append(WorkflowError(stage=stage, error_type="exception", message=f"{type(exc).__name__}: {exc}"))
+            meta.errors.append(WorkflowError(
+                stage=stage, error_type="exception", message=safe_failure_message(stage, exc)
+            ))
             return None
         finally:
             meta.stage_timings_ms[stage] = round((time.perf_counter() - start) * 1000, 2)

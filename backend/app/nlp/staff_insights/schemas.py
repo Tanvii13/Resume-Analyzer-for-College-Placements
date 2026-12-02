@@ -9,6 +9,7 @@ from enum import Enum
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+from app.nlp.responsible_use.schemas import ResponsibleUseNotice
 
 
 STAFF_INSIGHTS_VERSION = "5.0.0"
@@ -134,4 +135,7 @@ class StaffAnalysisResult(_StaffModel):
     summary: StaffFriendlySummary
     source_versions: dict[str, Optional[str]] = Field(default_factory=dict)
     adapter_version: str = STAFF_INSIGHTS_VERSION
+    responsible_use: Optional[ResponsibleUseNotice] = Field(
+        None, description="Sprint 6 (US-18): staff guidance - decision support only, review before any decision"
+    )
 

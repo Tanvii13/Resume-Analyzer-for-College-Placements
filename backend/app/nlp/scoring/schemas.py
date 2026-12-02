@@ -4,7 +4,8 @@ Pydantic v2 data contracts for the Sprint 3 Resume Scoring Engine.
 Defines schemas for:
 - ComponentScore: Explainable score breakdown for an individual scoring dimension.
 - ScoreDeduction: Identifiable deduction itemizing why points were lost.
-- ScoreLabel: Categorical readiness tier (Excellent, Good, Fair, Needs Improvement).
+- ScoreLabel: Categorical resume-quality tier (Excellent, Good, Fair, Needs Improvement).
+  Sprint 6 (US-18): the tier describes the resume document, never the student's ability.
 - ScoringResult: Complete explainable score evaluation matching Prompt A specifications.
 """
 
@@ -18,7 +19,7 @@ class _ScoringModel(BaseModel):
 
 
 class ScoreLabel(str, Enum):
-    """Categorical placement readiness classification."""
+    """Categorical resume document quality tier (not a measure of the student or a hiring prediction)."""
     EXCELLENT = "Excellent"                  # >= 85.0
     GOOD = "Good"                            # 70.0 - 84.99
     FAIR = "Fair"                            # 50.0 - 69.99
@@ -56,10 +57,10 @@ class ComponentScore(_ScoringModel):
 
 
 class ScoringResult(_ScoringModel):
-    """Overall explainable placement readiness score report."""
-    overall_score: float = Field(..., ge=0.0, le=100.0, description="Placement readiness score clamped to 0-100")
+    """Overall explainable resume quality score report (describes the document, not the student)."""
+    overall_score: float = Field(..., ge=0.0, le=100.0, description="Resume quality score clamped to 0-100; not a hiring probability")
     max_score: float = Field(default=100.0, description="Maximum possible overall score")
-    score_label: ScoreLabel = Field(..., description="Categorical readiness classification")
+    score_label: ScoreLabel = Field(..., description="Categorical resume quality tier")
     component_scores: Dict[str, ComponentScore] = Field(
         ...,
         description="Keyed dictionary of component scores (e.g. section_completeness, content_quality)",

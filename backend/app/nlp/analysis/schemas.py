@@ -20,6 +20,7 @@ from app.nlp.content import ContentQualityReport
 from app.nlp.formatting import FormattingAnalysisResult
 from app.nlp.improvement import ImprovementAreasReport
 from app.nlp.recommendations import RecommendationReport
+from app.nlp.responsible_use.schemas import ResponsibleUseNotice
 from app.nlp.scoring import ComponentScore, ScoreLabel
 from app.nlp.versioning import NLPVersionMetadata
 
@@ -92,7 +93,10 @@ class AnalysisExplanations(_AnalysisModel):
     improvement_areas: List[IssueExplanation] = Field(default_factory=list)
     recommendations: List[RecommendationExplanation] = Field(default_factory=list)
     job_alignment_note: str = Field(
-        default="Job-description alignment is not scored in Sprint 3; it is planned for Sprint 4.",
+        default=(
+            "This resume score does not measure fit for a specific job. Job-description alignment is "
+            "calculated separately by job matching."
+        ),
     )
 
 
@@ -139,6 +143,10 @@ class Sprint3AnalysisResult(_AnalysisModel):
     rule_version: Optional[str] = None
     analyzer_version: str = SPRINT3_ANALYZER_VERSION
     analysis_metadata: AnalysisMetadata = Field(default_factory=AnalysisMetadata)
+    responsible_use: Optional[ResponsibleUseNotice] = Field(
+        None,
+        description="Sprint 6 (US-18): what the score means and does not mean, limitations and review guidance",
+    )
 
 
 __all__ = [

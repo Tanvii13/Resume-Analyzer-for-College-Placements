@@ -200,7 +200,6 @@ class OpportunityRanker:
 
         suitable = [r for r in ranked if r.is_suitable]
         report = OpportunityRankingReport(
-            candidate_name=candidate.contact.full_name,
             total_evaluated=total,
             suitable_count=len(suitable),
             has_suitable_matches=bool(suitable),
@@ -211,6 +210,8 @@ class OpportunityRanker:
             errors=errors,
             ranker_version=self.version,
         )
+        from app.nlp.responsible_use import ResponsibleUseBuilder  # local: avoids import cycle
+        report.responsible_use = ResponsibleUseBuilder().for_opportunity_ranking(report)
         report.processing_time_ms = round((time.perf_counter() - started) * 1000, 2)
         return report
 
