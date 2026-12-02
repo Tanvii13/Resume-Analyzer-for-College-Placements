@@ -1,0 +1,6 @@
+[run]
+source = frontend
+
+[report]
+omit =
+    */tests/*
