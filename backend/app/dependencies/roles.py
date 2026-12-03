@@ -13,6 +13,7 @@ from app.routers.auth import UserResponse, get_current_user
 
 # Roles permitted to inspect and review student information.
 AUTHORIZED_STAFF_ROLES = {
+    "admin",
     "placement_officer",
     "career_counselor",
 }

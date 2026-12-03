@@ -17,10 +17,7 @@ from app.routers.governance import router as governance_router
 from app.routers.dashboard import router as dashboard_router
 from app.routers.opportunities import router as opportunities_router
 
-try:
-    from app.routers.fairness import router as fairness_router
-except ImportError:
-    fairness_router = None
+from app.routers.fairness import router as fairness_router
 
 app = FastAPI(
     title="Resume Analyzer API",
@@ -59,8 +56,7 @@ app.include_router(governance_router)
 app.include_router(dashboard_router)
 app.include_router(opportunities_router)
 
-if fairness_router is not None:
-    app.include_router(fairness_router)
+app.include_router(fairness_router)
 
 
 @app.get("/")

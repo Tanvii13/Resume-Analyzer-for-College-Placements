@@ -4,6 +4,7 @@
 from uuid import UUID
 
 from app.database import get_connection
+from app.services.retention_service import DEFAULT_RETENTION_DAYS
 
 
 class ResumeNotFoundError(Exception):
@@ -51,9 +52,10 @@ class ResumeRepository:
                     file_type,
                     file_size_bytes,
                     status,
-                    processed_at
+                    processed_at,
+                    retention_expires_at
                 )
-                VALUES (%s, %s, %s, %s, %s, 'uploaded', NULL)
+                VALUES (%s, %s, %s, %s, %s, 'uploaded', NULL, NOW() + (%s * INTERVAL '1 day'))
                 RETURNING id
                 """,
                 (
@@ -62,6 +64,7 @@ class ResumeRepository:
                     storage_key,
                     file_type,
                     file_size_bytes,
+                    DEFAULT_RETENTION_DAYS,
                 ),
             ).fetchone()
 
