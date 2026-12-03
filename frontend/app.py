@@ -520,6 +520,36 @@ def upload():
         ext = validate_file(original, data)
     except ResumeParseError as e:
         return upload_failed(original, e)
+        # Register the resume with the FastAPI backend.
+    backend_response = api(
+        "POST",
+        "/resumes/upload",
+        token=session["access_token"],
+        files={
+            "file": (original, data, "application/pdf"
+                     if ext == "pdf"
+                     else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        },
+    )
+
+    if backend_response.status_code not in (200, 201):
+        flash("Backend resume upload failed. Please try again.", "error")
+        return redirect(url_for("dashboard"))
+
+    backend_resume_id = backend_response.json()["resume_id"]
+        # Trigger backend resume extraction and database persistence.
+    extraction_response = api(
+        "POST",
+        f"/resumes/extract/{backend_resume_id}",
+        token=session["access_token"],
+    )
+
+    if extraction_response.status_code != 200:
+        flash(
+            "Resume uploaded, but backend extraction failed. "
+            "Please contact the backend team.",
+            "warning",
+        )
 
     # Step 2 — save privately under a random name
     stored_name = f"{uuid.uuid4().hex}.{ext}"
@@ -536,6 +566,7 @@ def upload():
 
     resume = {
         "id": uuid.uuid4().hex[:10],
+        "backend_resume_id": backend_resume_id,
         "filename": original,
         "stored_name": stored_name,
         "size": f"{max(1, len(data) // 1024)} KB",
