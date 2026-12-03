@@ -52,8 +52,6 @@ def _auth_session(client, fe, monkeypatch, api_handler):
 
     def fake_request(method, url, **kwargs):
         path = url.replace(fe.app.config["BACKEND_URL"], "")
-        if method == "GET" and path == "/resumes/access-history":
-            return FakeResp(200, {"views": []})
         if method == "GET" and path == "/auth/me":
             return FakeResp(200, user_payload, {"X-Session-Token": "tok-2"})
         return api_handler(method, path, **kwargs)
@@ -253,8 +251,6 @@ def test_first_upload_with_consent_and_stuck_uploaded_recovery(fe, monkeypatch):
 
     def fake_request(method, url, **kwargs):
         path = url.replace(fe.app.config["BACKEND_URL"], "")
-        if method == "GET" and path == "/resumes/access-history":
-            return FakeResp(200, {"views": []})
         if method == "GET" and path == "/auth/me":
             return FakeResp(
                 200,
