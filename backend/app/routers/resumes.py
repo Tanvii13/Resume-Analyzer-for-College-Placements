@@ -250,22 +250,23 @@ async def upload_resume(
     "/extract/{resume_id}",
     response_model=SkillExtractionResult,
 )
+
 async def extract_resume(
     resume_id: str,
     current_user: UserResponse = Depends(get_current_user),
 ):
-        """
+    """
     Extract skills, education, projects, and experience
     from an uploaded resume and save them in PostgreSQL.
     """
-
     try:
         resume_id = UUID(resume_id)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail="Invalid resume ID format.",
+            detail="Invalid resume ID",
         )
+
 
     user_id = None
 
