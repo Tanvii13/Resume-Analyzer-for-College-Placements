@@ -124,7 +124,7 @@ class ResumeRepository:
                 SELECT id
                 FROM resumes
                 WHERE user_id = %s
-                ORDER BY created_at DESC
+                ORDER BY uploaded_at DESC
                 LIMIT 1
                 """,
                 (UUID(str(user_id)),),
