@@ -1,9 +1,7 @@
-
 """Sprint 6 - Member 3
-Persistence service for officer decisions and fairness audit logs.
+Persistence service for officer decisions and fairness review flags.
 """
 
-import json
 from uuid import UUID
 
 from app.database import get_connection
@@ -22,6 +20,12 @@ DECISIONS_REQUIRING_RATIONALE = {
     "REFERRED_FOR_MANUAL_EVALUATION",
 }
 
+DECISION_MAPPING = {
+    "SHORTLISTED_BY_OFFICER": "ready",
+    "REJECTED_BY_OFFICER": "not_ready",
+    "REFERRED_FOR_MANUAL_EVALUATION": "needs_review",
+}
+
 
 def save_placement_decision(
     resume_id,
@@ -30,7 +34,7 @@ def save_placement_decision(
     decision_rationale=None,
     automated_score=None,
 ):
-    """Save an authorized officer's placement decision."""
+    """Save a human placement decision and governance audit event."""
 
     resume_id = UUID(str(resume_id))
     decision = str(officer_decision).strip().upper()
@@ -56,127 +60,254 @@ def save_placement_decision(
             )
 
     with get_connection() as conn:
-        row = conn.execute(
-            """
-            INSERT INTO placement_decisions (
-                resume_id,
-                officer_id,
-                officer_decision,
-                decision_rationale,
-                automated_score
-            )
-            SELECT
-                %s,
-                u.id,
-                %s,
-                %s,
-                %s
-            FROM users AS u
-            WHERE LOWER(u.email) = LOWER(%s)
-            RETURNING
-                id,
-                resume_id,
-                officer_id,
-                officer_decision,
-                decision_rationale,
-                automated_score,
-                decision_timestamp
-            """,
-            (
-                resume_id,
-                decision,
-                decision_rationale,
-                automated_score,
-                officer_email,
-            ),
-        ).fetchone()
+        with conn.transaction():
+            officer = conn.execute(
+                """
+                SELECT id
+                FROM users
+                WHERE LOWER(email) = LOWER(%s)
+                  AND is_active = TRUE
+                """,
+                (officer_email,),
+            ).fetchone()
 
-    if row is None:
-        raise ValueError("Officer account was not found.")
+            if officer is None:
+                raise ValueError("Officer account was not found.")
+
+            officer_id = officer[0]
+
+            resume = conn.execute(
+                """
+                SELECT user_id
+                FROM resumes
+                WHERE id = %s
+                """,
+                (resume_id,),
+            ).fetchone()
+
+            if resume is None:
+                raise ValueError("Resume was not found.")
+
+            student_id = resume[0]
+
+            if automated_score is not None:
+                conn.execute(
+                    """
+                    INSERT INTO candidate_governance_state (
+                        candidate_user_id,
+                        latest_advisory_score
+                    )
+                    VALUES (%s, %s)
+                    ON CONFLICT (candidate_user_id)
+                    DO UPDATE SET
+                        latest_advisory_score = EXCLUDED.latest_advisory_score,
+                        updated_at = NOW()
+                    """,
+                    (student_id, automated_score),
+                )
+
+                conn.execute(
+                    """
+                    INSERT INTO candidate_governance_audit (
+                        candidate_user_id,
+                        event_type,
+                        advisory_score
+                    )
+                    VALUES (%s, 'advisory_score', %s)
+                    """,
+                    (student_id, automated_score),
+                )
+
+            if decision == "PENDING_OFFICER_REVIEW":
+                return {
+                    "resume_id": str(resume_id),
+                    "student_user_id": str(student_id),
+                    "officer_id": str(officer_id),
+                    "officer_decision": decision,
+                    "automated_score": automated_score,
+                    "message": (
+                        "Candidate remains pending officer review."
+                    ),
+                }
+
+            database_decision = DECISION_MAPPING[decision]
+
+            analysis = conn.execute(
+                """
+                SELECT id
+                FROM resume_analyses
+                WHERE resume_id = %s
+                ORDER BY started_at DESC
+                LIMIT 1
+                """,
+                (resume_id,),
+            ).fetchone()
+
+            analysis_id = analysis[0] if analysis else None
+
+            previous = conn.execute(
+                """
+                SELECT current_state
+                FROM candidate_governance_state
+                WHERE candidate_user_id = %s
+                FOR UPDATE
+                """,
+                (student_id,),
+            ).fetchone()
+
+            previous_state = (
+                previous[0] if previous else "PENDING_OFFICER_REVIEW"
+            )
+
+            row = conn.execute(
+                """
+                INSERT INTO placement_decisions (
+                    student_user_id,
+                    resume_id,
+                    analysis_id,
+                    decided_by,
+                    decision,
+                    decision_notes
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id, decided_at
+                """,
+                (
+                    student_id,
+                    resume_id,
+                    analysis_id,
+                    officer_id,
+                    database_decision,
+                    decision_rationale,
+                ),
+            ).fetchone()
+
+            conn.execute(
+                """
+                INSERT INTO candidate_governance_state (
+                    candidate_user_id,
+                    current_state
+                )
+                VALUES (%s, %s)
+                ON CONFLICT (candidate_user_id)
+                DO UPDATE SET
+                    current_state = EXCLUDED.current_state,
+                    updated_at = NOW()
+                """,
+                (student_id, decision),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO candidate_governance_audit (
+                    candidate_user_id,
+                    actor_user_id,
+                    event_type,
+                    previous_state,
+                    new_state,
+                    rationale,
+                    is_human_override
+                )
+                VALUES (%s, %s, 'human_decision', %s, %s, %s, FALSE)
+                """,
+                (
+                    student_id,
+                    officer_id,
+                    previous_state,
+                    decision,
+                    decision_rationale,
+                ),
+            )
 
     return {
         "id": str(row[0]),
-        "resume_id": str(row[1]),
-        "officer_id": str(row[2]),
-        "officer_decision": row[3],
-        "decision_rationale": row[4],
-        "automated_score": row[5],
-        "decision_timestamp": row[6],
+        "resume_id": str(resume_id),
+        "student_user_id": str(student_id),
+        "officer_id": str(officer_id),
+        "officer_decision": decision,
+        "database_decision": database_decision,
+        "decision_rationale": decision_rationale,
+        "automated_score": automated_score,
+        "decision_timestamp": row[1],
     }
 
 
 def save_fairness_audit(
-    resume_id,
-    factor_weights,
-    bias_detected,
-    disparity_flags=None,
-    job_id=None,
+    flagged_by,
+    concern_type,
+    description,
+    analysis_id=None,
+    comparison_id=None,
 ):
-    """Save fairness audit results generated by Member 2."""
+    """Save a fairness concern for institutional review."""
 
-    resume_id = UUID(str(resume_id))
+    flagged_by = UUID(str(flagged_by))
 
-    if not isinstance(factor_weights, dict):
+    if analysis_id is None and comparison_id is None:
         raise ValueError(
-            "factor_weights must be a JSON object."
+            "An analysis_id or comparison_id is required."
         )
 
-    if not isinstance(bias_detected, bool):
-        raise ValueError(
-            "bias_detected must be a boolean."
-        )
+    if analysis_id is not None:
+        analysis_id = UUID(str(analysis_id))
 
-    if disparity_flags is None:
-        disparity_flags = []
+    if comparison_id is not None:
+        comparison_id = UUID(str(comparison_id))
 
-    if not isinstance(disparity_flags, list):
-        raise ValueError(
-            "disparity_flags must be a list."
-        )
+    allowed_concerns = {
+        "score_anomaly",
+        "skill_bias",
+        "matching_inconsistency",
+        "other",
+    }
+
+    concern_type = str(concern_type).strip().lower()
+
+    if concern_type not in allowed_concerns:
+        raise ValueError("Unsupported fairness concern type.")
+
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError("A fairness concern description is required.")
 
     with get_connection() as conn:
         row = conn.execute(
             """
-            INSERT INTO fairness_audit_logs (
-                resume_id,
-                job_id,
-                factor_weights_json,
-                bias_detected,
-                disparity_flags
+            INSERT INTO fairness_review_flags (
+                analysis_id,
+                comparison_id,
+                flagged_by,
+                concern_type,
+                description
             )
-            VALUES (
-                %s,
-                %s,
-                %s::jsonb,
-                %s,
-                %s::jsonb
-            )
+            VALUES (%s, %s, %s, %s, %s)
             RETURNING
                 id,
-                resume_id,
-                job_id,
-                factor_weights_json,
-                bias_detected,
-                disparity_flags,
-                audited_at
+                analysis_id,
+                comparison_id,
+                flagged_by,
+                concern_type,
+                description,
+                status,
+                flagged_at
             """,
             (
-                resume_id,
-                str(job_id) if job_id is not None else None,
-                json.dumps(factor_weights),
-                bias_detected,
-                json.dumps(disparity_flags),
+                analysis_id,
+                comparison_id,
+                flagged_by,
+                concern_type,
+                description.strip(),
             ),
         ).fetchone()
 
     return {
         "id": str(row[0]),
-        "resume_id": str(row[1]),
-        "job_id": row[2],
-        "factor_weights": row[3],
-        "bias_detected": row[4],
-        "disparity_flags": row[5],
-        "audited_at": row[6],
+        "analysis_id": str(row[1]) if row[1] else None,
+        "comparison_id": str(row[2]) if row[2] else None,
+        "flagged_by": str(row[3]),
+        "concern_type": row[4],
+        "description": row[5],
+        "status": row[6],
+        "flagged_at": row[7],
     }
 
 
@@ -185,50 +316,51 @@ def get_fairness_audit_logs(
     offset=0,
     bias_only=False,
 ):
-    """Retrieve fairness audit records."""
+    """Retrieve fairness flags.
+
+    Every record is a fairness concern. Therefore bias_only is retained
+    for API compatibility and does not filter records.
+    """
 
     if not 1 <= limit <= 500:
-        raise ValueError(
-            "limit must be between 1 and 500."
-        )
+        raise ValueError("limit must be between 1 and 500.")
 
     if offset < 0:
-        raise ValueError(
-            "offset cannot be negative."
-        )
+        raise ValueError("offset cannot be negative.")
 
     with get_connection() as conn:
         rows = conn.execute(
             """
             SELECT
                 id,
-                resume_id,
-                job_id,
-                factor_weights_json,
-                bias_detected,
-                disparity_flags,
-                audited_at
-            FROM fairness_audit_logs
-            WHERE (%s = FALSE OR bias_detected = TRUE)
-            ORDER BY audited_at DESC
+                analysis_id,
+                comparison_id,
+                flagged_by,
+                concern_type,
+                description,
+                status,
+                reviewed_by,
+                reviewed_at,
+                flagged_at
+            FROM fairness_review_flags
+            ORDER BY flagged_at DESC
             LIMIT %s OFFSET %s
             """,
-            (
-                bias_only,
-                limit,
-                offset,
-            ),
+            (limit, offset),
         ).fetchall()
 
     return [
         {
             "id": str(row[0]),
-            "resume_id": str(row[1]),
-            "job_id": row[2],
-            "factor_weights": row[3],
-            "bias_detected": row[4],
-            "disparity_flags": row[5],
-            "audited_at": row[6],
+            "analysis_id": str(row[1]) if row[1] else None,
+            "comparison_id": str(row[2]) if row[2] else None,
+            "flagged_by": str(row[3]),
+            "concern_type": row[4],
+            "description": row[5],
+            "status": row[6],
+            "reviewed_by": str(row[7]) if row[7] else None,
+            "reviewed_at": row[8],
+            "flagged_at": row[9],
         }
         for row in rows
     ]
@@ -242,63 +374,37 @@ def get_decision_metrics():
             """
             SELECT
                 COUNT(*),
-
-                COUNT(*) FILTER (
-                    WHERE officer_decision =
-                    'SHORTLISTED_BY_OFFICER'
-                ),
-
-                COUNT(*) FILTER (
-                    WHERE officer_decision =
-                    'REJECTED_BY_OFFICER'
-                ),
-
-                COUNT(*) FILTER (
-                    WHERE officer_decision =
-                    'REFERRED_FOR_MANUAL_EVALUATION'
-                ),
-
-                COUNT(*) FILTER (
-                    WHERE officer_decision IN (
-                        'SHORTLISTED_BY_OFFICER',
-                        'REJECTED_BY_OFFICER'
-                    )
-                    AND automated_score IS NOT NULL
-                    AND (
-                        (
-                            automated_score < 50
-                            AND officer_decision =
-                            'SHORTLISTED_BY_OFFICER'
-                        )
-                        OR
-                        (
-                            automated_score >= 50
-                            AND officer_decision =
-                            'REJECTED_BY_OFFICER'
-                        )
-                    )
-                )
-
+                COUNT(*) FILTER (WHERE decision = 'ready'),
+                COUNT(*) FILTER (WHERE decision = 'not_ready'),
+                COUNT(*) FILTER (WHERE decision = 'needs_review')
             FROM placement_decisions
             """
         ).fetchone()
 
+        override_row = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM candidate_governance_audit
+            WHERE event_type = 'human_decision'
+              AND is_human_override = TRUE
+            """
+        ).fetchone()
+
     total = row[0] or 0
-    potential_overrides = row[4] or 0
+    overrides = override_row[0] or 0
 
     return {
         "total_decisions": total,
         "shortlisted": row[1] or 0,
         "rejected": row[2] or 0,
         "referred_for_manual_evaluation": row[3] or 0,
-        "potential_overrides": potential_overrides,
+        "potential_overrides": overrides,
         "potential_override_rate_percent": round(
-            potential_overrides * 100 / total,
+            overrides * 100 / total,
             2,
         ) if total else 0.0,
         "note": (
-            "Potential override is an advisory comparison using "
-            "a 50-point threshold. It is not a measure of "
-            "officer correctness."
+            "Override count represents human decisions marked as "
+            "overrides in the governance audit."
         ),
     }
