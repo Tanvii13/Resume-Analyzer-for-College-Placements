@@ -231,3 +231,66 @@ class ResumeRepository:
             ).fetchone()
 
         return int(row[0] or 0)
+    @staticmethod
+    def list_resumes_by_user(user_id):
+        """Return all saved resumes for a user with latest overall score."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    r.id,
+                    r.original_filename,
+                    r.file_type,
+                    r.file_size_bytes,
+                    r.status,
+                    r.uploaded_at,
+                    r.processed_at,
+                    (
+                        SELECT ra.overall_score
+                        FROM resume_analyses AS ra
+                        WHERE ra.resume_id = r.id AND ra.status = 'completed'
+                        ORDER BY ra.completed_at DESC NULLS LAST, ra.started_at DESC
+                        LIMIT 1
+                    ) AS latest_overall_score
+                FROM resumes AS r
+                WHERE r.user_id = %s
+                ORDER BY r.uploaded_at DESC
+                """,
+                (UUID(str(user_id)),),
+            ).fetchall()
+
+        return [
+            {
+                "id": str(row[0]),
+                "original_filename": row[1],
+                "file_type": row[2],
+                "file_size_bytes": row[3],
+                "status": row[4],
+                "uploaded_at": row[5].isoformat() if row[5] else None,
+                "processed_at": row[6].isoformat() if row[6] else None,
+                "overall_score": float(row[7]) if row[7] is not None else None,
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def get_resume_metadata(resume_id, user_id):
+        """Return storage key, filename, and file type for a user's resume."""
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT storage_key, file_type, original_filename
+                FROM resumes
+                WHERE id = %s AND user_id = %s
+                """,
+                (UUID(str(resume_id)), UUID(str(user_id))),
+            ).fetchone()
+
+        if row is None:
+            raise ResumeNotFoundError("Resume not found.")
+
+        return {
+            "storage_key": row[0],
+            "file_type": row[1],
+            "original_filename": row[2],
+        }
