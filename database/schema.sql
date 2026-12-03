@@ -887,3 +887,64 @@ CREATE INDEX IF NOT EXISTS idx_candidate_governance_audit_actor
 
 CREATE INDEX IF NOT EXISTS idx_candidate_governance_audit_event
     ON candidate_governance_audit(event_type, recorded_at DESC);
+
+
+-- 23. JOB_DESCRIPTION
+
+CREATE TABLE IF NOT EXISTS job_description (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    job_id UUID
+        REFERENCES job_opportunities(id) ON DELETE SET NULL,
+
+    user_id UUID
+        REFERENCES users(id) ON DELETE SET NULL,
+
+    title VARCHAR(200) NOT NULL,
+    company VARCHAR(150),
+    raw_text TEXT NOT NULL,
+    parsed_sections JSONB,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_description_job
+    ON job_description(job_id)
+    WHERE job_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_job_description_user
+    ON job_description(user_id, created_at DESC)
+    WHERE user_id IS NOT NULL;
+
+
+-- 24. RESUME_IMPROVEMENT_LOG
+
+CREATE TABLE IF NOT EXISTS resume_improvement_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    resume_id UUID NOT NULL
+        REFERENCES resumes(id) ON DELETE CASCADE,
+
+    user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    analysis_id UUID
+        REFERENCES resume_analyses(id) ON DELETE SET NULL,
+
+    suggestion_id UUID
+        REFERENCES improvement_suggestions(id) ON DELETE SET NULL,
+
+    action_taken TEXT NOT NULL,
+
+    status VARCHAR(20) NOT NULL DEFAULT 'completed'
+        CHECK (status IN ('pending', 'in_progress', 'completed')),
+
+    logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_improvement_log_resume
+    ON resume_improvement_log(resume_id, logged_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_resume_improvement_log_user
+    ON resume_improvement_log(user_id, logged_at DESC);
