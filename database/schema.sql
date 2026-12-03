@@ -948,3 +948,6 @@ CREATE INDEX IF NOT EXISTS idx_resume_improvement_log_resume
 
 CREATE INDEX IF NOT EXISTS idx_resume_improvement_log_user
     ON resume_improvement_log(user_id, logged_at DESC);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
+INSERT INTO roles(name) VALUES ('career_counselor') ON CONFLICT (name) DO NOTHING;

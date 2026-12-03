@@ -32,15 +32,16 @@ def verify_password(password: str, hashed_password: str) -> bool:
     return password_hash.verify(password, hashed_password)
 
 
-def create_access_token(subject: str) -> str:
+def create_access_token(subject: str, remembered: bool = False) -> str:
     """Create a signed access token for a user."""
     expires_at = datetime.now(timezone.utc) + timedelta(
-        minutes=ACCESS_TOKEN_MINUTES
+        minutes=7 * 24 * 60 if remembered else ACCESS_TOKEN_MINUTES
     )
 
     payload = {
         "sub": subject,
-        "exp": expires_at,
+        "remembered": remembered,
+        "exp": int(expires_at.timestamp()),
     }
 
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)

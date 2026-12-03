@@ -24,6 +24,7 @@ How this file is organised:
 import json
 import os
 import re
+import requests
 import secrets
 import uuid
 from datetime import datetime, timedelta
@@ -34,7 +35,6 @@ from flask import (
     url_for, session, flash, abort,
 )
 from markupsafe import Markup
-from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 
 from resume_parser import validate_file, parse_resume, ResumeParseError, MAX_FILE_SIZE
@@ -45,7 +45,12 @@ import fairness
 # 1. App setup
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
+if os.environ.get("VERCEL") and len(os.environ.get("SECRET_KEY", "")) < 32:
+    raise RuntimeError("Set a stable SECRET_KEY of at least 32 characters on Vercel.")
+if os.environ.get("VERCEL") and not os.environ.get("BACKEND_URL", "").startswith("https://"):
+    raise RuntimeError("Set BACKEND_URL to the HTTPS origin of the Render API.")
 app.config.update(
+    BACKEND_URL=os.environ.get("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/"),
     SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),  # signs the session cookie
     SESSION_COOKIE_HTTPONLY=True,       # JavaScript can't read the session cookie
     SESSION_COOKIE_SAMESITE="Lax",      # basic protection against cross-site requests
@@ -53,7 +58,7 @@ app.config.update(
     UPLOAD_FOLDER=os.path.join("/tmp", "resume_analyzer_uploads") if os.environ.get("VERCEL") else os.path.join(app.root_path, "uploads"),  # private, not inside /static
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE + 512 * 1024,  # Flask rejects anything far bigger
     # Sprint 6
-    SESSION_COOKIE_SECURE=os.environ.get("HTTPS", "0") == "1",   # set HTTPS=1 when deployed with HTTPS
+    SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")) or os.environ.get("HTTPS") == "1",   # set HTTPS=1 when deployed with HTTPS
     IDLE_TIMEOUT=timedelta(minutes=30),     # without "Remember this device": log out after 30 idle minutes
     CSRF_ENABLED=True,                      # every form must send back this session's secret token
     RETENTION_DAYS=int(os.environ.get("RETENTION_DAYS", "365")),  # uploads older than this are deleted
@@ -72,22 +77,6 @@ ROLES = {
 # 2. Temporary in-memory storage
 #    Data resets when the server restarts. Sprint 2 replaces this with a database.
 # ---------------------------------------------------------------------------
-# Starting staff accounts (sign-up only creates students). Students register themselves.
-USERS = {
-    "officer@dau.ac.in": {
-        "name": "Priya Shah",
-        "email": "officer@dau.ac.in",
-        "password_hash": generate_password_hash("Password@123"),
-        "role": "placement_officer",
-    },
-    "admin@dau.ac.in": {                       # Sprint 6 (US-16): the system administrator
-        "name": "Tanvi Nakum",
-        "email": "admin@dau.ac.in",
-        "password_hash": generate_password_hash("Password@123"),
-        "role": "admin",
-    },
-}
-
 RESUMES = {}  # email -> list of resume records (newest first)
 
 # ----- Sprint 6 storage -----
@@ -130,8 +119,52 @@ OPPORTUNITIES = [
 # ---------------------------------------------------------------------------
 # 3. Helpers
 # ---------------------------------------------------------------------------
+def api(method, path, *, token=None, **kwargs):
+    try:
+        result = requests.request(method, app.config["BACKEND_URL"] + path,
+                                  headers={"Authorization": f"Bearer {token}"} if token else {},
+                                  timeout=(5, 15), allow_redirects=False, **kwargs)
+    except requests.RequestException:
+        abort(503)
+    if result.status_code >= 500 or result.is_redirect:
+        abort(503)
+    return result
+
+
+def identity(token):
+    result = api("GET", "/auth/me", token=token)
+    if result.status_code == 401:
+        return None, None
+    if result.status_code != 200:
+        abort(503)
+    return result.json(), result.headers.get("X-Session-Token", token)
+
+
 def current_user():
-    return USERS.get(session.get("user_email"))
+    if not hasattr(request, "identity"):
+        request.identity = None
+        token = session.get("access_token")
+        if token:
+            request.identity, renewed = identity(token)
+            if renewed:
+                session["access_token"] = renewed
+            else:
+                session.clear()
+    return request.identity
+
+
+def directory():
+    if not hasattr(request, "account_directory"):
+        result = api("GET", "/auth/directory", token=session["access_token"])
+        if result.status_code != 200:
+            abort(403 if result.status_code == 403 else 503)
+        request.account_directory = {user["email"]: user for user in result.json()}
+    return request.account_directory
+
+
+@app.errorhandler(503)
+def backend_unavailable(_):
+    return "The account service is temporarily unavailable. Please retry.", 503
 
 
 def login_required(view):
@@ -308,6 +341,8 @@ def security_checks():
     if datetime.now() - LAST_PURGE["at"] > timedelta(hours=1):
         LAST_PURGE["at"] = datetime.now()
         purge_expired()
+    if request.endpoint in {"static", "logout"}:
+        request.identity = None
     user = current_user()
     if user is not None:
         last = session.get("last_seen")
@@ -334,7 +369,7 @@ def security_headers(response):
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault("Content-Security-Policy",
                                 "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'")
-    if current_user() is not None:
+    if session.get("access_token") or request.endpoint in {"login", "logout"}:
         response.headers["Cache-Control"] = "no-store"   # after logout, Back can't show someone's results
     return response
 
@@ -366,19 +401,17 @@ def register():
             error = "Password must be at least 8 characters."
         elif password != confirm:
             error = "Passwords do not match."
-        elif email in USERS:
-            error = "An account with this email already exists."
 
         if error:
             return render_template("register.html", error=error, name=name, email=email), 400
 
         # New sign-ups are always students. Officer/admin accounts are created by an admin.
-        USERS[email] = {
-            "name": name,
-            "email": email,
-            "password_hash": generate_password_hash(password),  # never store plain passwords
-            "role": "student",
-        }
+        result = api("POST", "/auth/register", json={"full_name": name, "email": email, "password": password})
+        if result.status_code in {409, 422}:
+            error = "An account with this email already exists." if result.status_code == 409 else "Check your name, email and password."
+            return render_template("register.html", error=error, name=name, email=email), 400
+        if result.status_code != 201:
+            abort(503)
         flash("Account created. Please log in.", "success")
         return redirect(url_for("login"))
 
@@ -400,12 +433,18 @@ def login():
             return render_template("login.html", error=f"Too many wrong passwords. Try again in {wait} minute{'s' if wait != 1 else ''}.",
                                    error_code="ERR_AUTH_429", email=email, role=role), 429
 
-        user = USERS.get(email)
+        remember = bool(request.form.get("remember"))
+        result = api("POST", "/auth/login", data={"username": email, "password": password, "remember": remember})
         # Same message for wrong email or wrong password, so attackers can't tell which accounts exist
-        if not user or not check_password_hash(user["password_hash"], password):
+        if result.status_code == 401:
             fails.append(datetime.now())
             return render_template("login.html", error="That email and password don't match. Check both and try again.",
                                    error_code="ERR_AUTH_401", email=email, role=role), 401
+        if result.status_code != 200:
+            abort(503)
+        user, token = identity(result.json()["access_token"])
+        if not user:
+            abort(401)
         if user["role"] != role:
             return render_template("login.html",
                                    error=f"This account isn't registered as {ROLES.get(role, role)}. "
@@ -418,6 +457,8 @@ def login():
 
         LOGIN_FAILS.pop(email, None)
         session.clear()                     # fresh session after login
+        session["access_token"] = token
+        session["last_seen"] = datetime.now().isoformat(timespec="seconds")
         session["user_email"] = email
         session.permanent = bool(request.form.get("remember"))
         flash(f"Welcome back, {user['name'].split()[0]}!", "success")
@@ -466,7 +507,10 @@ def upload():
             name = secure_filename(request.files["resume"].filename) if request.files.get("resume") else ""
             return upload_failed(name, ResumeParseError(
                 "ERR_CONSENT_REQUIRED", "Please tick the box to agree to how your resume is used, then upload again."))
-        user["consent_at"] = datetime.now().strftime("%b %d, %Y · %H:%M")
+        result = api("POST", "/auth/consent", token=session["access_token"])
+        if result.status_code != 200:
+            abort(503)
+        user["consent_at"] = result.json()["consent_at"]
     file = request.files.get("resume")
     original = secure_filename(file.filename) if file and file.filename else ""
     data = file.read() if file else b""
@@ -559,7 +603,7 @@ def view_resume(resume_id):
 @permission_required("view_reports")
 def staff_dashboard():
     students = [
-        student for student in USERS.values()
+        student for student in directory().values()
         if student["role"] == "student"
     ]
 
@@ -634,7 +678,7 @@ def staff_dashboard():
 def staff_students():
     students = []
 
-    for email, student in USERS.items():
+    for email, student in directory().items():
         if student["role"] != "student":
             continue
 
@@ -667,7 +711,7 @@ def staff_students():
 @app.route("/staff/students/<student_email>/resumes/<resume_id>")
 @staff_required
 def staff_resume_analysis(student_email, resume_id):
-    student = USERS.get(student_email)
+    student = directory().get(student_email)
 
     if student is None or student["role"] != "student":
         abort(404)
@@ -778,7 +822,7 @@ def report_concern():
 @permission_required("manage_access")
 def admin_access():
     """US-16: every account, its role and status, and what each role may do."""
-    users = sorted(USERS.values(), key=lambda u: (u["role"] != "admin", u["role"] == "student", u["name"].lower()))
+    users = sorted(directory().values(), key=lambda u: (u["role"] != "admin", u["role"] == "student", u["name"].lower()))
     return render_template("admin_access.html", users=users, permissions=PERMISSIONS,
                            audit_log=[a for a in AUDIT_LOG if a["action"].startswith(("Changed", "Turned"))][:10])
 
@@ -787,7 +831,7 @@ def admin_access():
 @permission_required("manage_access")
 def admin_update_user(email):
     """US-16 criterion 3: a change applies on the person's very next click (roles are read on every request)."""
-    target = USERS.get(email)
+    target = directory().get(email)
     if target is None:
         abort(404)
     if email == session["user_email"]:
@@ -796,16 +840,18 @@ def admin_update_user(email):
     role, active = request.form.get("role", target["role"]), request.form.get("active", "on") == "on"
     if role not in ROLES:
         abort(400)
-    admins = [u for u in USERS.values() if u["role"] == "admin" and u.get("active", True)]
+    admins = [u for u in directory().values() if u["role"] == "admin" and u.get("active", True)]
     if target in admins and (role != "admin" or not active) and len(admins) == 1:
         flash("There must always be at least one active admin.", "error")
         return redirect(url_for("admin_access"))
+    result = api("PUT", "/auth/access", token=session["access_token"],
+                 json={"email": email, "role": role, "active": active})
+    if result.status_code != 200:
+        abort(result.status_code if result.status_code in {400, 403, 404, 409} else 503)
     if role != target["role"]:
         audit("Changed role", f"{target['name']}: {ROLES[target['role']]} → {ROLES[role]}")
-        target["role"] = role
     if active != target.get("active", True):
         audit("Turned account " + ("on" if active else "off"), target["name"])
-        target["active"] = active
     flash(f"Access for {target['name']} was updated.", "success")
     return redirect(url_for("admin_access"))
 
@@ -831,7 +877,7 @@ def admin_run_fairness():
     for email, resumes in RESUMES.items():
         for r in resumes:
             if r["status"] == "Parsed" and r["parsed"].get("text"):
-                texts.append((r["filename"], USERS[email]["name"] if email in USERS else email, r["parsed"]["text"]))
+                texts.append((r["filename"], directory()[email]["name"] if email in directory() else email, r["parsed"]["text"]))
     rows = []
     for filename, owner, text in texts:
         result = fairness.check_text(text, analyze_resume, compare_skills, OPPORTUNITIES)
@@ -866,7 +912,7 @@ def admin_data():
     """US-17: retention, who opened which student's analysis, and admin actions."""
     cutoff = datetime.now() - timedelta(days=app.config["RETENTION_DAYS"])
     uploads = [r for rs in RESUMES.values() for r in rs]
-    students = [u for u in USERS.values() if u["role"] == "student"]
+    students = [u for u in directory().values() if u["role"] == "student"]
     return render_template("admin_data.html", uploads=len(uploads),
                            expired=sum(datetime.fromisoformat(r.get("uploaded_at", datetime.now().isoformat())) < cutoff for r in uploads),
                            consented=sum(bool(u.get("consent_at")) for u in students), students=len(students),
