@@ -1,4 +1,5 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, status
+﻿
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt import InvalidTokenError
 from pydantic import BaseModel, Field
@@ -12,12 +13,18 @@ from app.services.auth_service import (
     verify_password,
 )
 
+
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
+# ============================================================
+# PYDANTIC SCHEMAS
+# ============================================================
+
 class RegisterRequest(BaseModel):
-    full_name: str = Field(min_length=2, max_length=255)
+    full_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=8, max_length=128)
 
@@ -32,26 +39,50 @@ class UserResponse(BaseModel):
     role: str
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+# ============================================================
+# REGISTER
+# ============================================================
+
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def register(request: RegisterRequest):
+
     full_name = request.full_name.strip()
     email = request.email.strip().lower()
     password = request.password
 
     if len(full_name) < 2:
-        raise HTTPException(status_code=422, detail="Full name must contain at least 2 characters")
+        raise HTTPException(
+            status_code=422,
+            detail="Full name must contain at least 2 characters",
+        )
 
-    if "@" not in email or email.startswith("@") or email.endswith("@"):
-        raise HTTPException(status_code=422, detail="A valid email address is required")
+    if (
+        "@" not in email
+        or email.startswith("@")
+        or email.endswith("@")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="A valid email address is required",
+        )
 
     password_hashed = hash_password(password)
 
     try:
         with get_connection() as conn:
             with conn.transaction():
+
                 user = conn.execute(
                     """
-                    INSERT INTO users (full_name, email, password_hash)
+                    INSERT INTO users (
+                        full_name,
+                        email,
+                        password_hash
+                    )
                     VALUES (%s, %s, %s)
                     ON CONFLICT (email) DO NOTHING
                     RETURNING id, email, is_active
@@ -66,7 +97,11 @@ def register(request: RegisterRequest):
                     )
 
                 role = conn.execute(
-                    "SELECT id FROM roles WHERE name = %s",
+                    """
+                    SELECT id
+                    FROM roles
+                    WHERE name = %s
+                    """,
                     ("student",),
                 ).fetchone()
 
@@ -90,18 +125,33 @@ def register(request: RegisterRequest):
             detail="Unable to create the account",
         )
 
-    return UserResponse(email=user[1], role="student")
+    return UserResponse(
+        email=user[1],
+        role="student",
+    )
 
+
+# ============================================================
+# LOGIN
+# ============================================================
 
 @router.post("/login", response_model=TokenResponse)
-def login(form_data: OAuth2PasswordRequestForm = Depends()):
+def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+):
+
     email = form_data.username.strip().lower()
 
     try:
         with get_connection() as conn:
+
             user = conn.execute(
                 """
-                SELECT u.id, u.email, u.password_hash, u.is_active
+                SELECT
+                    u.id,
+                    u.email,
+                    u.password_hash,
+                    u.is_active
                 FROM users AS u
                 WHERE u.email = %s
                 """,
@@ -126,10 +176,21 @@ def login(form_data: OAuth2PasswordRequestForm = Depends()):
         )
 
     token = create_access_token(subject=user[1])
-    return {"access_token": token, "token_type": "bearer"}
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+    }
 
 
-def get_current_user(token: str = Depends(oauth2_scheme)) -> UserResponse:
+# ============================================================
+# GET CURRENT AUTHENTICATED USER
+# ============================================================
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+) -> UserResponse:
+
     try:
         payload = decode_access_token(token)
         email = payload.get("sub")
@@ -150,17 +211,25 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserResponse:
 
     try:
         with get_connection() as conn:
+
             user = conn.execute(
                 """
-                SELECT u.email, u.is_active, r.name
+                SELECT
+                    u.email,
+                    u.is_active,
+                    r.name
                 FROM users AS u
-                JOIN user_roles AS ur ON ur.user_id = u.id
-                JOIN roles AS r ON r.id = ur.role_id
+                JOIN user_roles AS ur
+                    ON ur.user_id = u.id
+                JOIN roles AS r
+                    ON r.id = ur.role_id
                 WHERE u.email = %s
                 ORDER BY CASE r.name
                     WHEN 'admin' THEN 1
                     WHEN 'placement_officer' THEN 2
-                    ELSE 3
+                    WHEN 'career_counselor' THEN 3
+                    WHEN 'student' THEN 4
+                    ELSE 5
                 END
                 LIMIT 1
                 """,
@@ -180,8 +249,15 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserResponse:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    return UserResponse(email=user[0], role=user[2])
+    return UserResponse(
+        email=user[0],
+        role=user[2],
+    )
 
+
+# ============================================================
+# CURRENT USER PROFILE
+# ============================================================
 
 @router.get("/me", response_model=UserResponse)
 def read_current_user(

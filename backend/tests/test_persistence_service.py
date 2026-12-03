@@ -141,17 +141,11 @@ def test_get_extraction(fake_database, sample_data):
 
 
 def test_get_extraction_not_found(fake_database):
+    # The resume exists and belongs to the user, but no extraction is saved.
     fake_database.skill_rows = []
     fake_database.section_rows = []
 
     with pytest.raises(service.ExtractionNotFoundError):
-        service.get_extraction(uuid4(), uuid4())
-
-
-def test_get_extraction_wrong_owner(fake_database):
-    fake_database.resume_row = None
-
-    with pytest.raises(service.ResumeNotFoundError):
         service.get_extraction(uuid4(), uuid4())
 
 

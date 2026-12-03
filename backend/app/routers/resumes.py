@@ -137,7 +137,7 @@ def get_owned_resume_data(
             status_code=404,
             detail="Uploaded resume file not found.",
         )
-    
+
     try:
         extracted_data = get_extraction(
             parsed_resume_id,
@@ -194,7 +194,7 @@ async def upload_resume(
             file_type=validated_file["extension"].lstrip("."),
             file_size_bytes=validated_file["size_bytes"],
         )
-        
+
     except UserNotFoundError:
         try:
             stored_path.unlink(missing_ok=True)
@@ -250,7 +250,6 @@ async def upload_resume(
     "/extract/{resume_id}",
     response_model=SkillExtractionResult,
 )
-
 async def extract_resume(
     resume_id: str,
     current_user: UserResponse = Depends(get_current_user),
@@ -259,14 +258,14 @@ async def extract_resume(
     Extract skills, education, projects, and experience
     from an uploaded resume and save them in PostgreSQL.
     """
+
     try:
         resume_id = UUID(resume_id)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail="Invalid resume ID",
+            detail="Invalid resume ID format.",
         )
-
 
     user_id = None
 
@@ -446,7 +445,7 @@ async def retrieve_extraction(
             status_code=404,
             detail="Extraction data not found for this resume.",
         )
-    
+
     except UserNotFoundError:
         raise HTTPException(
             status_code=401,
@@ -635,7 +634,7 @@ def compare_resume_with_job_description(
             resume_skills=resume_skills,
             jd_text=parsed_jd.clean_text,
         )
-        
+
         target_role = (
             payload.target_role.strip()
             if payload.target_role and payload.target_role.strip()
@@ -734,6 +733,7 @@ def get_resume_improvement_areas(
                 for issue in report.improvement_areas
             ],
         )
+
     except HTTPException:
         raise
 
@@ -807,7 +807,7 @@ def get_anonymized_resume_view(
         candidate_hash = PrivacyMaskingService.generate_candidate_hash(
             str(current_user.email)
         )
-        
+
         exp_years = None
         cgpa = None
         degree = None
@@ -887,7 +887,6 @@ def mask_resume_text_directly(
         ) from exc
 
 
-
 # ==================================================
 # 10. SECURE RESUME ERASURE API - US-17
 # ==================================================
@@ -938,7 +937,7 @@ def erase_resume(
                     status_code=409,
                     detail="Resume deletion is already pending.",
                 )
-            
+
             stored_path.replace(pending_path)
 
         ResumeRepository.delete_resume_records(

@@ -1,6 +1,5 @@
+
 import logging
-from typing import List, Dict, Any
-from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -12,7 +11,6 @@ from fastapi import (
 from app.repositories.opportunity_repository import (
     OpportunityRepository,
 )
-
 from app.routers.auth import UserResponse, get_current_user
 from app.services.opportunity_matcher import OpportunityMatcherService
 from app.services.persistence_service import get_extraction
@@ -30,56 +28,9 @@ router = APIRouter(
 logger = logging.getLogger(__name__)
 matcher_service = OpportunityMatcherService()
 
-# Standard Campus Placement Opportunities Pool (Fallback & Baseline Drives)
-CAMPUS_OPPORTUNITIES_POOL: List[Dict[str, Any]] = [
-    {
-        "id": "opp-101",
-        "title": "Graduate Backend Developer Intern",
-        "company": "TCS Innovations",
-        "location": "Ahmedabad / Gandhinagar",
-        "opportunity_type": "Internship",
-        "required_skills": ["Python", "FastAPI", "PostgreSQL", "SQL"],
-        "preferred_skills": ["Docker", "Git", "Redis"],
-        "min_cgpa": 7.0,
-    },
-    {
-        "id": "opp-102",
-        "title": "Junior Frontend Engineer",
-        "company": "Infosys Labs",
-        "location": "Pune / Remote",
-        "opportunity_type": "Full-time",
-        "required_skills": ["JavaScript", "TypeScript", "React", "HTML5", "CSS3"],
-        "preferred_skills": ["Next.js", "Tailwind", "Git"],
-        "min_cgpa": 6.5,
-    },
-    {
-        "id": "opp-103",
-        "title": "Cloud & DevOps Trainee",
-        "company": "LTIMindtree",
-        "location": "Bangalore / Hybrid",
-        "opportunity_type": "Full-time",
-        "required_skills": ["Linux", "Git", "Docker", "Python"],
-        "preferred_skills": ["Kubernetes", "AWS", "CI/CD"],
-        "min_cgpa": 7.0,
-    },
-    {
-        "id": "opp-104",
-        "title": "Data Science & ML Intern",
-        "company": "Cognizant AI Hub",
-        "location": "Mumbai / On-site",
-        "opportunity_type": "Internship",
-        "required_skills": ["Python", "SQL", "Pandas", "NumPy", "Scikit-learn"],
-        "preferred_skills": ["Machine Learning", "Deep Learning", "NLP"],
-        "min_cgpa": 7.5,
-    },
-]
-
 
 def get_student_resume_skills(current_user):
-    """
-    Get skills from the current student's latest resume.
-    Database lookups are handled by OpportunityRepository.
-    """
+    """Get extracted skills from the student's latest resume."""
     try:
         resume_context = OpportunityRepository.get_student_resume_context(
             current_user.email
@@ -101,11 +52,37 @@ def get_student_resume_skills(current_user):
         if not isinstance(skills, list):
             return []
 
-        return skills
+        return [
+            skill for skill in skills
+            if isinstance(skill, str) and skill.strip()
+        ]
 
     except Exception:
-        logging.exception("Failed to retrieve student resume skills.")
+        logger.exception("Failed to retrieve student resume skills.")
         return []
+
+
+def get_database_opportunities():
+    """Fetch active opportunities and convert them to matcher format."""
+    opportunities = OpportunityRepository.get_active_opportunities()
+
+    return [
+        {
+            "id": str(opp["id"]),
+            "title": opp["title"],
+            "company": opp["company"] or "Not specified",
+            "location": opp["location"] or "Not specified",
+            "opportunity_type": (
+                "Internship"
+                if opp["type"] == "internship"
+                else "Full-time"
+            ),
+            "required_skills": opp["required_skills"],
+            "preferred_skills": opp["preferred_skills"],
+        }
+        for opp in opportunities
+        if opp["required_skills"] or opp["preferred_skills"]
+    ]
 
 
 # ==================================================
@@ -120,20 +97,21 @@ def get_student_resume_skills(current_user):
 def get_recommended_opportunities(
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """
-    US-12: Evaluates active campus placement opportunities against the student's
-    resume skills, ranking them in descending order by relevance.
-    """
+    """Rank active database opportunities against resume skills."""
     try:
         resume_skills = get_student_resume_skills(current_user)
 
-        # In case user has no extracted skills yet, fallback to a starter list for demo
         if not resume_skills:
-            resume_skills = ["Python", "FastAPI", "SQL", "Git"]
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No extracted resume skills found. Please upload and analyze your resume first.",
+            )
+
+        opportunities_pool = get_database_opportunities()
 
         ranked_result = matcher_service.rank_opportunities_for_student(
             resume_skills=resume_skills,
-            opportunities_pool=CAMPUS_OPPORTUNITIES_POOL,
+            opportunities_pool=opportunities_pool,
             min_threshold_pct=25.0,
         )
 
@@ -144,7 +122,7 @@ def get_recommended_opportunities(
     except Exception as exc:
         logger.exception("Failed to calculate recommended opportunities.")
         raise HTTPException(
-            status_code=500,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to generate opportunity recommendations.",
         ) from exc
 
@@ -162,35 +140,57 @@ def evaluate_single_match(
     payload: SingleOpportunityMatchRequest,
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """
-    US-13: Compares student resume skills against a specific opportunity's
-    required and preferred skill sets, returning detailed gaps and affinity matches.
-    """
+    """Compare resume skills against one database opportunity."""
     try:
         resume_skills = get_student_resume_skills(current_user)
-        if not resume_skills:
-            resume_skills = ["Python", "FastAPI", "PostgreSQL", "Git"]
 
-        # Search in campus pool or use provided skills in payload
-        matched_opp = next(
-            (opp for opp in CAMPUS_OPPORTUNITIES_POOL if opp["id"] == payload.opportunity_id),
-            None,
+        if not resume_skills:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No extracted resume skills found. Please upload and analyze your resume first.",
+            )
+
+        try:
+            opportunity_id = str(payload.opportunity_id)
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid opportunity ID.",
+            )
+
+        opportunity = OpportunityRepository.get_opportunity_by_id(
+            opportunity_id
         )
 
-        if matched_opp is None:
-            matched_opp = {
-                "id": payload.opportunity_id,
-                "title": "Custom Opportunity",
-                "company": "Recruiter Listing",
-                "location": "Campus Drive",
-                "opportunity_type": "Placement",
-                "required_skills": payload.required_skills,
-                "preferred_skills": payload.preferred_skills,
-            }
+        if opportunity is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Opportunity not found or no longer active.",
+            )
+
+        if not opportunity["required_skills"] and not opportunity["preferred_skills"]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This opportunity does not have any skills configured for matching.",
+            )
+
+        matcher_opportunity = {
+            "id": str(opportunity["id"]),
+            "title": opportunity["title"],
+            "company": opportunity["company"] or "Not specified",
+            "location": opportunity["location"] or "Not specified",
+            "opportunity_type": (
+                "Internship"
+                if opportunity["type"] == "internship"
+                else "Full-time"
+            ),
+            "required_skills": opportunity["required_skills"],
+            "preferred_skills": opportunity["preferred_skills"],
+        }
 
         card = matcher_service.evaluate_single_opportunity(
             resume_skills=resume_skills,
-            opportunity=matched_opp,
+            opportunity=matcher_opportunity,
         )
 
         return OpportunityMatchCard(**card)
@@ -200,6 +200,6 @@ def evaluate_single_match(
     except Exception as exc:
         logger.exception("Failed to evaluate single opportunity match.")
         raise HTTPException(
-            status_code=500,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to evaluate opportunity match.",
         ) from exc
