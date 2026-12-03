@@ -4,12 +4,14 @@ from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     HTTPException,
     UploadFile,
     status,
 )
+from pydantic import BaseModel
 
 from app.repositories.resume_repository import (
     ResumeRepository,
@@ -169,6 +171,7 @@ async def upload_resume(
     validated_file = await validate_resume(file)
 
     storage_key = f"{uuid4().hex}{validated_file['extension']}"
+    uploaded_to_storage = False
 
     try:
         upload_file_to_storage(
@@ -176,6 +179,7 @@ async def upload_resume(
             content=validated_file["content"],
             extension=validated_file["extension"],
         )
+        uploaded_to_storage = True
 
         user_id = ResumeRepository.get_active_user_id(
             current_user.email
@@ -190,12 +194,13 @@ async def upload_resume(
         )
 
     except UserNotFoundError:
-        try:
-            delete_file_from_storage(storage_key)
-        except OSError:
-            logger.exception(
-                "Could not remove uploaded resume file."
-            )
+        if uploaded_to_storage:
+            try:
+                delete_file_from_storage(storage_key)
+            except Exception:
+                logger.exception(
+                    "Could not remove uploaded resume file."
+                )
 
         raise HTTPException(
             status_code=401,
@@ -203,12 +208,13 @@ async def upload_resume(
         )
 
     except Exception as exc:
-        try:
-            delete_file_from_storage(storage_key)
-        except OSError:
-            logger.exception(
-                "Could not remove uploaded resume file."
-            )
+        if uploaded_to_storage:
+            try:
+                delete_file_from_storage(storage_key)
+            except Exception:
+                logger.exception(
+                    "Could not remove uploaded resume file."
+                )
 
         if isinstance(exc, HTTPException):
             raise
@@ -1019,23 +1025,48 @@ def list_my_resumes(
         )
 
 
+class AnalyzeResumeRequest(BaseModel):
+    raw_text: str | None = None
+
+
 @router.post("/{resume_id}/analyze")
 def analyze_resume_modules(
     resume_id: str,
+    body: AnalyzeResumeRequest | None = Body(default=None),
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Run Sprint 3 NLP pipeline (Modules A-D) and save results in resume_analyses."""
     try:
+        parsed_resume_id = UUID(resume_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid resume ID format.",
+        )
+
+    try:
         user_id = ResumeRepository.get_active_user_id(current_user.email)
-        meta = ResumeRepository.get_resume_metadata(resume_id, user_id)
-        content = download_file_from_storage(meta["storage_key"])
-        resume_text = extract_resume_text(content, f".{meta['file_type'].lower()}")
+        meta = ResumeRepository.get_resume_metadata(parsed_resume_id, user_id)
+
+        try:
+            content = download_file_from_storage(meta["storage_key"])
+            resume_text = extract_resume_text(content, f".{meta['file_type'].lower()}")
+        except HTTPException as storage_exc:
+            fallback_text = body.raw_text.strip() if body and body.raw_text else ""
+            if storage_exc.status_code == 404 and fallback_text:
+                resume_text = fallback_text
+            else:
+                raise
+
         payload = ResumeAnalysisPipeline().analyze_text(
             resume_text,
             meta["original_filename"],
+            resume_id=str(parsed_resume_id),
         ).model_dump(mode="json")
-        saved = save_resume_analysis(resume_id, user_id, payload)
+        saved = save_resume_analysis(parsed_resume_id, user_id, payload)
         return {"status": "success", **saved}
+    except HTTPException:
+        raise
     except UserNotFoundError:
         raise HTTPException(
             status_code=401,
@@ -1046,6 +1077,12 @@ def analyze_resume_modules(
             status_code=404,
             detail="Resume not found.",
         )
+    except Exception as exc:
+        logger.exception("Failed to analyze resume.")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate resume analysis. Please try again.",
+        ) from exc
 
 
 @router.get("/{resume_id}/analysis")
@@ -1055,15 +1092,23 @@ def get_resume_analysis_modules(
 ):
     """Retrieve saved Sprint 3 analysis results for Modules A-D."""
     try:
+        parsed_resume_id = UUID(resume_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid resume ID format.",
+        )
+
+    try:
         user_id = ResumeRepository.get_active_user_id(current_user.email)
-        saved = get_saved_resume_analysis(resume_id, user_id)
+        saved = get_saved_resume_analysis(parsed_resume_id, user_id)
         return {"status": "success", **saved}
     except UserNotFoundError:
         raise HTTPException(
             status_code=401,
             detail="User account not found or inactive.",
         )
-    except ExtractionNotFoundError:
+    except (RepositoryResumeNotFoundError, ResumeNotFoundError, ExtractionNotFoundError):
         raise HTTPException(
             status_code=404,
             detail="Analysis not found yet. Call POST /resumes/{resume_id}/analyze first.",

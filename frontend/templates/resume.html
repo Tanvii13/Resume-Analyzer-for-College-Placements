@@ -21,8 +21,8 @@
   <!-- Summary of what the parser found (US-03) -->
   <div class="stat-row">
     <div class="stat"><b>{{ p.sections|length }}</b><span>Sections found</span></div>
-    <div class="stat"><b>{{ p.word_count }}</b><span>Words</span></div>
-    <div class="stat"><b>{{ p.pages or 'â€”' }}</b><span>Pages</span></div>
+    <div class="stat"><b>{{ p.word_count if p.word_count is not none else '—' }}</b><span>Words</span></div>
+    <div class="stat"><b>{{ p.pages or '—' }}</b><span>Pages</span></div>
     <div class="stat"><b>{{ 4 - p.missing|length }}/4</b><span>Key sections</span></div>
   </div>
 
@@ -48,7 +48,7 @@
 
       <div class="score-wrap" role="img" aria-label="Preliminary resume score: {{ analysis.score }} out of 100">
 
-        <strong>{{ analysis.score if analysis.score is not none else 'â€”' }}</strong>
+        <strong>{{ analysis.score if analysis.score is not none else '—' }}</strong>
 <span>/ 100</span>
         <div class="score-track" aria-hidden="true">
           <span style="width: {{ analysis.score if analysis.score is not none else 0 }}%"></span>
@@ -87,7 +87,7 @@
           {% for item in analysis.criteria %}
             <li>
               <span class="criteria-mark {{ 'is-ready' if item.passed else 'needs-work' }}" aria-hidden="true">
-                {{ 'âœ“' if item.passed else '!' }}
+                {{ '✓' if item.passed else '!' }}
               </span>
               <span>
                 <strong>{{ item.title }}</strong>

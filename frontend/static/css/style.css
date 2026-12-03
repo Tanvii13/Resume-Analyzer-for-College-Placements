@@ -275,8 +275,9 @@ svg { flex-shrink: 0; }
 .toast::after { content: ""; order: -1; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .toast-success::after { background: var(--green); }
 .toast-error::after { background: var(--red); }
+.toast-warning::after { background: var(--orange); }
 .toast:hover, .toast:focus-within { animation-play-state: paused; }
-.toast-error { animation: toast-in .5s var(--spring) both; }   /* errors stay until dismissed */
+.toast-error, .toast-warning { animation: toast-in .5s var(--spring) both; }   /* errors stay until dismissed */
 .toast-close { margin-left: auto; width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border: 0; border-radius: 50%; background: var(--fill-2); color: var(--label-2); font-size: 1rem; line-height: 1; cursor: pointer; }
 .toast-close:hover { color: var(--label); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(0.96); } }
