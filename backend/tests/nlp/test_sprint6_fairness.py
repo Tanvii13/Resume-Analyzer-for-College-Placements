@@ -51,6 +51,19 @@ def test_headings_and_titles_are_not_names(line):
     assert ContactExtractor()._is_valid_name(line, allow_single=True) is False
 
 
+@pytest.mark.parametrize("first_line", ["Python", "Java", "Docker", "Leadership", "Skills"])
+def test_single_skill_or_heading_word_is_not_a_name(first_line):
+    """Final-testing regression: a lone skill word was taken as the name, which made the
+    staff-view privacy guard refuse the result (the 'name' appeared in the skills list)."""
+    from app.nlp.analysis import ResumeAnalysisPipeline
+    from app.nlp.staff_insights import build_staff_analysis
+
+    text = first_line + "\nSkills: Python, Java, SQL"
+    profile = ResumeNLPPipeline().process(text, "resume.txt")
+    assert profile.contact.full_name is None
+    build_staff_analysis(profile, ResumeAnalysisPipeline().analyze(profile, raw_text=text))
+
+
 def test_undetected_name_does_not_cost_points():
     from app.nlp.analysis import ResumeAnalysisPipeline
     pipeline = ResumeAnalysisPipeline()
