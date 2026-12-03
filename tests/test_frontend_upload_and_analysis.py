@@ -90,7 +90,23 @@ def test_upload_and_run_analysis_end_to_end(fe, monkeypatch):
                 },
             )
         if method == "GET" and path == f"/resumes/extraction/{backend_id}":
-            return FakeResp(200, {"skills": ["Python"], "education": ["B.Tech"], "projects": ["App"], "experience": []})
+            return FakeResp(
+                200,
+                {
+                    "skills": ["Python"],
+                    "education": ["B.Tech"],
+                    "projects": ["App"],
+                    "experience": [],
+                    "contact": {
+                        "name": "Alex Rivera",
+                        "email": "alex.rivera@dau.ac.in",
+                        "phone": "+91 98765 43210",
+                        "links": ["https://github.com/alexrivera"],
+                    },
+                    "word_count": 120,
+                    "pages": 1,
+                },
+            )
         if method == "GET" and path == f"/resumes/{backend_id}/analysis":
             if not state["analyzed"]:
                 return FakeResp(404, {"detail": "Analysis not found"})
@@ -144,7 +160,11 @@ def test_upload_and_run_analysis_end_to_end(fe, monkeypatch):
         assert b"Overall Score:" in view_after.data
         assert b"85.98" in view_after.data
         assert b"Analysis pending" not in view_after.data
-        assert b"None" not in view_after.data  # p.word_count should show dash, not "None"
+        assert b"None" not in view_after.data  # p.word_count should show integer or dash, not "None"
+        assert b"Alex Rivera" in view_after.data
+        assert b"alex.rivera@dau.ac.in" in view_after.data
+        assert b"+91 98765 43210" in view_after.data
+        assert b"https://github.com/alexrivera" in view_after.data
 
         # Check dashboard rendering (no duplicate Key Sections)
         dash = client.get("/dashboard")
@@ -199,7 +219,23 @@ def test_run_analysis_failure_surfaces_visible_error_toast(fe, monkeypatch):
         if method == "GET" and path == f"/resumes/extraction/{backend_id}":
             return FakeResp(200, {"skills": ["Python"], "education": [], "projects": [], "experience": []})
         if method == "GET" and path == f"/resumes/extraction/{backend_id}":
-            return FakeResp(200, {"skills": ["Python"], "education": ["B.Tech"], "projects": ["App"], "experience": []})
+            return FakeResp(
+                200,
+                {
+                    "skills": ["Python"],
+                    "education": ["B.Tech"],
+                    "projects": ["App"],
+                    "experience": [],
+                    "contact": {
+                        "name": "Alex Rivera",
+                        "email": "alex.rivera@dau.ac.in",
+                        "phone": "+91 98765 43210",
+                        "links": ["https://github.com/alexrivera"],
+                    },
+                    "word_count": 120,
+                    "pages": 1,
+                },
+            )
         if method == "GET" and path == f"/resumes/{backend_id}/analysis":
             return FakeResp(404, {"detail": "Not found"})
         raise AssertionError(f"Unexpected call: {method} {path}")

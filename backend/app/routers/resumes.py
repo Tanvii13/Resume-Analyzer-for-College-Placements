@@ -45,6 +45,7 @@ from app.schemas.privacy_schemas import (
 
 from app.services.upload_service import (
     validate_resume,
+    extract_resume_details,
     extract_resume_text,
     upload_file_to_storage,
     download_file_from_storage,
@@ -56,6 +57,7 @@ from app.services.resume_section_extractor import extract_resume_sections
 
 from app.services.persistence_service import (
     save_extraction,
+    save_extraction_metadata,
     get_extraction,
     save_resume_analysis,
     get_saved_resume_analysis,
@@ -63,6 +65,9 @@ from app.services.persistence_service import (
     ExtractionNotFoundError,
 )
 from app.nlp.analysis import ResumeAnalysisPipeline
+from app.nlp.extractors.contact import ContactExtractor
+from app.nlp.preprocessing import segment_text
+from app.nlp.sections import classify_sections
 
 from app.services.suggestion_service import SuggestionService
 from app.services.jd_matcher import JDMatcherService
@@ -94,6 +99,72 @@ improvement_detector_service = ImprovementDetector()
 # ==================================================
 # HELPER: VERIFY RESUME OWNERSHIP AND GET DATA
 # ==================================================
+
+def _extract_contact_metadata(
+    resume_text: str,
+    extra_links: list[str] | None = None,
+) -> dict:
+    """Extract candidate contact details (name, email, phone, profile links)."""
+    segmented = segment_text(resume_text)
+    section_map = classify_sections(segmented)
+    info = ContactExtractor().extract(section_map, segmented)
+
+    name = info.full_name
+    if not name:
+        import re as _re
+
+        for raw_line in resume_text.splitlines()[:8]:
+            for part in _re.split(r"\s*[|•·]\s*", raw_line.strip()):
+                candidate = part.strip()
+                if (
+                    2 <= len(candidate) <= 60
+                    and "@" not in candidate
+                    and "http" not in candidate.lower()
+                    and not _re.search(r"\d", candidate)
+                    and 1 <= len(candidate.split()) <= 5
+                ):
+                    name = candidate
+                    break
+            if name:
+                break
+
+    email = info.email
+    links: list[str] = []
+    seen_links: set[str] = set()
+
+    def _add_link(url: str | None) -> None:
+        if not url:
+            return
+        cleaned = url.strip().rstrip("/")
+        lower = cleaned.lower()
+        if not cleaned or lower.startswith("mailto:") or lower in seen_links:
+            return
+        seen_links.add(lower)
+        links.append(cleaned)
+
+    for candidate_url in (
+        [info.linkedin_url, info.github_url, info.portfolio_url]
+        + list((info.coding_profiles or {}).values())
+        + list(info.all_urls or [])
+    ):
+        _add_link(candidate_url)
+
+    for uri in extra_links or []:
+        raw_uri = uri.strip()
+        if raw_uri.lower().startswith("mailto:"):
+            addr = raw_uri[7:].split("?")[0].strip().lower()
+            if addr and "@" in addr and not email:
+                email = addr
+        elif raw_uri.lower().startswith(("http://", "https://")):
+            _add_link(raw_uri)
+
+    return {
+        "name": name,
+        "email": email,
+        "phone": info.phone,
+        "links": links,
+    }
+
 
 def get_owned_resume_data(
     resume_id: str,
@@ -296,10 +367,11 @@ async def extract_resume(
 
         content = download_file_from_storage(storage_key)
 
-        resume_text = extract_resume_text(
+        details = extract_resume_details(
             content,
             f".{file_type.lower()}",
         )
+        resume_text = details["text"]
 
         extractor = SkillExtractor()
 
@@ -317,12 +389,19 @@ async def extract_resume(
         section_result = extract_resume_sections(
             resume_text
         )
+        contact = _extract_contact_metadata(
+            resume_text,
+            details.get("links"),
+        )
 
         extracted_data = {
             "skills": all_skills,
             "education": section_result["education"],
             "projects": section_result["projects"],
             "experience": section_result["experience"],
+            "contact": contact,
+            "word_count": len(resume_text.split()),
+            "pages": details.get("page_count"),
         }
 
         save_extraction(
@@ -424,11 +503,47 @@ async def retrieve_extraction(
             user_id,
         )
 
+        contact = extracted_data.get("contact")
+        word_count = extracted_data.get("word_count")
+        pages = extracted_data.get("pages")
+
+        # Best-effort backfill for resumes extracted before contact/metadata persistence.
+        if (
+            not isinstance(contact, dict)
+            or not any(contact.get(k) for k in ("name", "email", "phone", "links"))
+            or word_count is None
+        ):
+            try:
+                resume_file = ResumeRepository.get_resume_file(resume_id, user_id)
+                content = download_file_from_storage(resume_file["storage_key"])
+                details = extract_resume_details(
+                    content,
+                    f".{resume_file['file_type'].lower()}",
+                )
+                contact = _extract_contact_metadata(
+                    details["text"],
+                    details.get("links"),
+                )
+                word_count = len(details["text"].split())
+                pages = details.get("page_count")
+                save_extraction_metadata(
+                    resume_id,
+                    user_id,
+                    contact=contact,
+                    word_count=word_count,
+                    pages=pages,
+                )
+            except Exception:
+                pass
+
         return {
             "skills": extracted_data["skills"],
             "education": extracted_data["education"],
             "projects": extracted_data["projects"],
             "experience": extracted_data["experience"],
+            "contact": contact,
+            "word_count": word_count,
+            "pages": pages,
         }
 
     except ResumeNotFoundError:

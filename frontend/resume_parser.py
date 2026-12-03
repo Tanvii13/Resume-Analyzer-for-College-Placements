@@ -46,8 +46,8 @@ SECTION_TITLES = {
 EXPECTED_SECTIONS = ["education", "skills", "projects", "experience"]
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-PHONE_RE = re.compile(r"(?:\+?\d{1,3}[\s-]?)?\d{5}[\s-]?\d{5}|\+?\d[\d\s-]{8,14}\d")
-LINK_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com|github\.com)/[\w\-/]+", re.I)
+PHONE_RE = re.compile(r"(?:\+?\d{1,3}[\s.-]?)?\d{5}[\s.-]?\d{5}|\+?\d[\d\s().-]{8,15}\d")
+LINK_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com|github\.com)/[\w.\-/]+", re.I)
 
 
 class ResumeParseError(Exception):
@@ -150,12 +150,28 @@ def split_sections(text):
     return header_lines, {k: "\n".join(v) for k, v in sections.items()}
 
 
+def _extract_name(header_lines):
+    """Pick the candidate name from top header lines, handling pipe/bullet separators."""
+    for line in header_lines[:5]:
+        for part in re.split(r"\s*[|•·]\s*", line.strip()):
+            candidate = part.strip()
+            if (
+                2 <= len(candidate) <= 60
+                and "@" not in candidate
+                and "http" not in candidate.lower()
+                and not re.search(r"\d", candidate)
+                and 1 <= len(candidate.split()) <= 5
+            ):
+                return candidate
+    return header_lines[0] if header_lines else None
+
+
 def extract_contact(text, header_lines):
     """Find name, email, phone and profile links."""
     email = EMAIL_RE.search(text)
     phone = PHONE_RE.search(text)
     return {
-        "name": header_lines[0] if header_lines else None,
+        "name": _extract_name(header_lines),
         "email": email.group() if email else None,
         "phone": phone.group().strip() if phone else None,
         "links": sorted(set(LINK_RE.findall(text))),

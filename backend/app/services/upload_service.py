@@ -90,9 +90,26 @@ async def validate_resume(file: UploadFile) -> dict:
     }
 
 
-def extract_resume_text(content: bytes, extension: str) -> str:
+def _extract_pypdf_links(reader: PdfReader) -> list[str]:
+    links: list[str] = []
+    for page in reader.pages:
+        try:
+            annots = page.get("/Annots") or []
+            for annot in annots:
+                obj = annot.get_object()
+                action = obj.get("/A")
+                if action and "/URI" in action:
+                    uri = str(action["/URI"]).strip()
+                    if uri and uri not in links:
+                        links.append(uri)
+        except Exception:
+            continue
+    return links
+
+
+def extract_resume_details(content: bytes, extension: str) -> dict:
     """
-    Extract readable text from PDF or DOCX resume files.
+    Extract readable text, page count, and embedded URI links from PDF or DOCX resumes.
     """
 
     if not content:
@@ -101,49 +118,80 @@ def extract_resume_text(content: bytes, extension: str) -> str:
             detail="Resume file is empty.",
         )
 
+    ext = extension.lower()
+    page_count: int | None = None
+    links: list[str] = []
+    extracted_text = ""
+
     try:
-        if extension == ".pdf":
-            reader = PdfReader(BytesIO(content), strict=False)
+        if ext == ".pdf":
+            # Prefer PyMuPDF when available for accurate word spacing and link annotations.
+            pymupdf_error: Exception | None = None
+            try:
+                import pymupdf
 
-            if reader.is_encrypted:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Password-protected PDFs are not supported.",
-                )
+                with pymupdf.open(stream=content, filetype="pdf") as doc:
+                    if doc.is_encrypted:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Password-protected PDFs are not supported.",
+                        )
+                    page_count = len(doc)
+                    text_parts = []
+                    for page in doc:
+                        page_text = page.get_text("text") or ""
+                        if page_text.strip():
+                            text_parts.append(page_text)
+                        for link in page.get_links() or []:
+                            uri = (link.get("uri") or "").strip()
+                            if uri and uri not in links:
+                                links.append(uri)
+                    extracted_text = "\n".join(text_parts)
+            except ImportError:
+                pass
+            except HTTPException:
+                raise
+            except Exception as exc:
+                pymupdf_error = exc
 
-            text_parts = []
-
-            for page in reader.pages:
-                page_text = page.extract_text()
-
-                if page_text:
-                    text_parts.append(page_text)
-
-            extracted_text = "\n".join(text_parts)
-
-            # Fallback to PyMuPDF when pypdf cannot decode text from a valid PDF.
+            # Fallback to pypdf when PyMuPDF is unavailable, failed, or yielded no text.
             if not extracted_text.strip():
                 try:
-                    import pymupdf
+                    reader = PdfReader(BytesIO(content), strict=False)
 
-                    with pymupdf.open(stream=content, filetype="pdf") as doc:
-                        if doc.is_encrypted:
-                            raise HTTPException(
-                                status_code=400,
-                                detail="Password-protected PDFs are not supported.",
-                            )
-                        extracted_text = "\n".join(
-                            page.get_text("text") or "" for page in doc
+                    if reader.is_encrypted:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Password-protected PDFs are not supported.",
                         )
+
+                    page_count = len(reader.pages)
+                    text_parts = []
+                    for page in reader.pages:
+                        page_text = page.extract_text()
+                        if page_text:
+                            text_parts.append(page_text)
+
+                    extracted_text = "\n".join(text_parts)
+                    for uri in _extract_pypdf_links(reader):
+                        if uri not in links:
+                            links.append(uri)
                 except HTTPException:
                     raise
                 except Exception:
-                    pass
+                    if pymupdf_error is not None:
+                        raise ValueError("Unable to read PDF.") from pymupdf_error
+                    raise
 
-        elif extension == ".docx":
+        elif ext == ".docx":
             document = Document(BytesIO(content))
 
             text_parts = []
+
+            for section in document.sections:
+                for paragraph in section.header.paragraphs:
+                    if paragraph.text.strip():
+                        text_parts.append(paragraph.text)
 
             # Extract text from paragraphs.
             for paragraph in document.paragraphs:
@@ -156,6 +204,11 @@ def extract_resume_text(content: bytes, extension: str) -> str:
                     for cell in row.cells:
                         if cell.text.strip():
                             text_parts.append(cell.text)
+
+            for section in document.sections:
+                for paragraph in section.footer.paragraphs:
+                    if paragraph.text.strip():
+                        text_parts.append(paragraph.text)
 
             extracted_text = "\n".join(text_parts)
 
@@ -171,7 +224,11 @@ def extract_resume_text(content: bytes, extension: str) -> str:
                 detail="No readable text found in the resume.",
             )
 
-        return extracted_text.strip()
+        return {
+            "text": extracted_text.strip(),
+            "page_count": page_count,
+            "links": links,
+        }
 
     except HTTPException:
         raise
@@ -181,6 +238,13 @@ def extract_resume_text(content: bytes, extension: str) -> str:
             status_code=422,
             detail="Unable to extract text from the resume.",
         ) from exc
+
+
+def extract_resume_text(content: bytes, extension: str) -> str:
+    """
+    Extract readable text from PDF or DOCX resume files.
+    """
+    return extract_resume_details(content, extension)["text"]
 
 
 # =====================================================================
