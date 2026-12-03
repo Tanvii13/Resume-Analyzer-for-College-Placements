@@ -228,3 +228,111 @@ def get_extraction(resume_id, user_id):
         "projects": section_data.get("projects", []),
         "experience": section_data.get("experience", []),
     }
+def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
+    """Save Sprint 3 NLP Modules A-D results into resume_analyses."""
+    resume_id = UUID(str(resume_id))
+    user_id = UUID(str(user_id))
+
+    scoring = analysis_payload.get("scoring") or {}
+    formatting = analysis_payload.get("formatting") or {}
+    content = analysis_payload.get("content") or {}
+    improvement = analysis_payload.get("improvement") or {}
+
+    overall_score = scoring.get("overall_score")
+    component_scores = scoring.get("component_scores") or {}
+    skills_score = component_scores.get("skills")
+    projects_score = component_scores.get("projects")
+    education_score = component_scores.get("education")
+    experience_score = component_scores.get("experience")
+    formatting_score = formatting.get("overall_score")
+
+    serialized_payload = json.dumps(analysis_payload, ensure_ascii=False)
+    strengths_text = json.dumps(scoring.get("strengths", []), ensure_ascii=False)
+    weaknesses_text = json.dumps(improvement.get("issues", []), ensure_ascii=False)
+
+    with get_connection() as connection:
+        with connection.transaction():
+            resume = connection.execute(
+                "SELECT id FROM resumes WHERE id = %s AND user_id = %s FOR UPDATE",
+                (resume_id, user_id),
+            ).fetchone()
+            if resume is None:
+                raise ResumeNotFoundError("Resume not found or access denied.")
+
+            row = connection.execute(
+                """
+                INSERT INTO resume_analyses (
+                    resume_id, status, overall_score, skills_score,
+                    projects_score, education_score, experience_score,
+                    formatting_score, placement_readiness_score,
+                    strengths, weaknesses, recommendations, completed_at
+                )
+                VALUES (%s, 'completed', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                RETURNING id, completed_at
+                """,
+                (
+                    resume_id, overall_score, skills_score, projects_score,
+                    education_score, experience_score, formatting_score,
+                    overall_score, strengths_text, weaknesses_text, serialized_payload,
+                ),
+            ).fetchone()
+
+    return {
+        "analysis_id": str(row[0]),
+        "resume_id": str(resume_id),
+        "status": "completed",
+        "completed_at": row[1].isoformat() if row[1] else None,
+        "modules": {
+            "resume_scoring": scoring,
+            "formatting_analysis": formatting,
+            "content_quality": content,
+            "improvement_areas": improvement,
+        },
+        "full_analysis": analysis_payload,
+    }
+
+
+def get_saved_resume_analysis(resume_id, user_id) -> dict:
+    """Fetch the latest completed Sprint 3 Modules A-D analysis for a resume."""
+    resume_id = UUID(str(resume_id))
+    user_id = UUID(str(user_id))
+
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT ra.id, ra.status, ra.overall_score, ra.formatting_score,
+                   ra.recommendations, ra.completed_at
+            FROM resume_analyses AS ra
+            JOIN resumes AS r ON r.id = ra.resume_id
+            WHERE ra.resume_id = %s
+              AND r.user_id = %s
+              AND ra.status = 'completed'
+            ORDER BY ra.completed_at DESC NULLS LAST, ra.started_at DESC
+            LIMIT 1
+            """,
+            (resume_id, user_id),
+        ).fetchone()
+
+    if row is None:
+        raise ExtractionNotFoundError("No completed analysis found for this resume.")
+
+    try:
+        full_payload = json.loads(row[4]) if row[4] else {}
+    except (TypeError, ValueError):
+        full_payload = {}
+
+    return {
+        "analysis_id": str(row[0]),
+        "resume_id": str(resume_id),
+        "status": row[1],
+        "overall_score": float(row[2]) if row[2] is not None else None,
+        "formatting_score": float(row[3]) if row[3] is not None else None,
+        "completed_at": row[5].isoformat() if row[5] else None,
+        "modules": {
+            "resume_scoring": full_payload.get("scoring") or {},
+            "formatting_analysis": full_payload.get("formatting") or {},
+            "content_quality": full_payload.get("content") or {},
+            "improvement_areas": full_payload.get("improvement") or {},
+        },
+        "full_analysis": full_payload,
+    }
