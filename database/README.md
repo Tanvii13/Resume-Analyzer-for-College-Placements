@@ -210,6 +210,8 @@ Covers user stories **US-16 to US-19**.
 | `fairness_review_flags` | US-19 / DR-09 | Potential fairness issues in scoring or matching recorded for review |
 | `candidate_governance_state` | US-18 / DR-06 | Current human-controlled governance state and latest advisory score per candidate |
 | `candidate_governance_audit` | US-18 / DR-06 | Immutable audit log of automated advisory events and human governance decisions |
+| `job_description` | — | Stores standalone or parsed job descriptions submitted for matching |
+| `resume_improvement_log` | — | Tracks resume improvement actions taken by students based on feedback/suggestions |
 
 ### Design Notes
 
@@ -311,6 +313,12 @@ erDiagram
     USERS ||--o| CANDIDATE_GOVERNANCE_STATE : has_state
     USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "candidate in"
     USERS ||--o{ CANDIDATE_GOVERNANCE_AUDIT : "acts in"
+    JOB_OPPORTUNITIES ||--o{ JOB_DESCRIPTION : described_in
+    USERS ||--o{ JOB_DESCRIPTION : submits
+    RESUMES ||--o{ RESUME_IMPROVEMENT_LOG : tracks
+    USERS ||--o{ RESUME_IMPROVEMENT_LOG : logs
+    RESUME_ANALYSES ||--o{ RESUME_IMPROVEMENT_LOG : informs
+    IMPROVEMENT_SUGGESTIONS ||--o{ RESUME_IMPROVEMENT_LOG : addressed_in
 
     USERS {
         uuid id PK
@@ -561,6 +569,29 @@ erDiagram
         boolean is_human_override
         jsonb advisory_metadata
         timestamptz recorded_at
+    }
+
+    JOB_DESCRIPTION {
+        uuid id PK
+        uuid job_id FK
+        uuid user_id FK
+        varchar title
+        varchar company
+        text raw_text
+        jsonb parsed_sections
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    RESUME_IMPROVEMENT_LOG {
+        uuid id PK
+        uuid resume_id FK
+        uuid user_id FK
+        uuid analysis_id FK
+        uuid suggestion_id FK
+        text action_taken
+        varchar status
+        timestamptz logged_at
     }
 ```
 
