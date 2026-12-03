@@ -1110,7 +1110,7 @@ The project demonstration is intended to cover:
 
 **GitHub Repository:** https://github.com/Tanvii13/Resume-Analyzer-for-College-Placements
 
-**Demo Video:** 
+**Demo Video:** https://youtu.be/Wu3BUEOUD8M
 
 ---
 
