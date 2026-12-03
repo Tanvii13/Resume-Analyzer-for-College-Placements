@@ -119,16 +119,70 @@ OPPORTUNITIES = [
 # ---------------------------------------------------------------------------
 # 3. Helpers
 # ---------------------------------------------------------------------------
+
 def api(method, path, *, token=None, **kwargs):
     try:
-        result = requests.request(method, app.config["BACKEND_URL"] + path,
-                                  headers={"Authorization": f"Bearer {token}"} if token else {},
-                                  timeout=(5, 15), allow_redirects=False, **kwargs)
-    except requests.RequestException:
+        result = requests.request(
+            method,
+            app.config["BACKEND_URL"] + path,
+            headers={"Authorization": f"Bearer {token}"} if token else {},
+            timeout=(5, 15),
+            allow_redirects=False,
+            **kwargs,
+        )
+    except requests.RequestException as exc:
+        app.logger.error(
+            "Backend connection failed: %s %s (%s)",
+            method,
+            path,
+            type(exc).__name__,
+        )
         abort(503)
+
     if result.status_code >= 500 or result.is_redirect:
+        app.logger.error(
+            "Backend request failed: %s %s -> HTTP %s",
+            method,
+            path,
+            result.status_code,
+        )
         abort(503)
+
     return result
+
+
+def get_saved_resumes():
+    """Retrieve and normalize saved resumes from FastAPI."""
+    response = api(
+        "GET",
+        "/resumes",
+        token=session["access_token"],
+    )
+
+    if response.status_code != 200:
+        return None
+
+    payload = response.json()
+    resumes = []
+
+    for item in payload.get("resumes", []):
+        filename = item.get("original_filename", "")
+        file_size = item.get("file_size_bytes", 0)
+        uploaded_at = item.get("uploaded_at", "")
+
+        resumes.append({
+            "id": item["id"],
+            "filename": filename,
+            "size": f"{max(1, file_size // 1024)} KB",
+            "uploaded": uploaded_at[:16].replace("T", " "),
+            "uploaded_at": uploaded_at,
+            "status": item.get("status", "uploaded"),
+            "overall_score": item.get("overall_score"),
+            "parsed": None,
+            "source": "backend",
+        })
+
+    return resumes
 
 
 def identity(token):
@@ -263,6 +317,98 @@ SKILL_KEYWORDS = {
     "Data & AI": ["machine learning", "deep learning", "pandas", "numpy", "tensorflow", "pytorch", "power bi", "tableau", "excel"],
     "Professional": ["communication", "leadership", "teamwork", "problem solving", "project management"],
 }
+
+def get_resume_details(resume_id):
+    """Retrieve a student's saved extraction and NLP analysis."""
+
+    token = session["access_token"]
+
+    extraction_response = api(
+        "GET",
+        f"/resumes/extraction/{resume_id}",
+        token=token,
+    )
+
+    if extraction_response.status_code == 404:
+        return None, None
+
+    if extraction_response.status_code != 200:
+        abort(503)
+
+    analysis_response = api(
+        "GET",
+        f"/resumes/{resume_id}/analysis",
+        token=token,
+    )
+
+    if analysis_response.status_code == 404:
+        detailed_analysis = None
+    elif analysis_response.status_code == 200:
+        detailed_analysis = analysis_response.json()
+    else:
+        abort(503)
+
+    return (
+        normalize_extraction(extraction_response.json()),
+        detailed_analysis,
+    )
+
+def normalize_extraction(extraction):
+    """Convert FastAPI extraction data to the Flask resume template format."""
+
+    sections = []
+
+    def add_section(key, title, entries):
+        if not entries:
+            return
+
+        content_parts = []
+        for entry in entries:
+            if isinstance(entry, str):
+                content_parts.append(entry)
+            elif isinstance(entry, dict):
+                content_parts.append(
+                    json.dumps(entry, ensure_ascii=False, indent=2)
+                )
+            else:
+                content_parts.append(str(entry))
+
+        sections.append({
+            "key": key,
+            "title": title,
+            "content": "\n\n".join(content_parts),
+        })
+
+    skills = extraction.get("skills") or []
+
+    add_section("skills", "Skills", skills)
+    add_section("education", "Education", extraction.get("education") or [])
+    add_section("projects", "Projects", extraction.get("projects") or [])
+    add_section("experience", "Experience", extraction.get("experience") or [])
+
+    found = {section["key"] for section in sections}
+
+    return {
+        "sections": sections,
+        "missing": [
+            title for key, title in (
+                ("education", "Education"),
+                ("skills", "Skills"),
+                ("projects", "Projects"),
+                ("experience", "Experience"),
+            )
+            if key not in found
+        ],
+        "word_count": None,
+        "pages": None,
+        "contact": {
+            "name": None,
+            "email": None,
+            "phone": None,
+            "links": [],
+        },
+        "text": "\n".join(section["content"] for section in sections),
+    }
 
 
 def analyze_resume(parsed):
@@ -474,6 +620,7 @@ def logout():
     return redirect(url_for("login"))
 
 
+
 @app.route("/dashboard")
 @login_required
 def dashboard():
@@ -482,17 +629,26 @@ def dashboard():
     if can(user, "view_reports"):
         return redirect(url_for("staff_dashboard"))
 
-    resumes = RESUMES.get(session["user_email"], [])
+    # Load the student's saved resumes from FastAPI/PostgreSQL.
+    resumes = get_saved_resumes()
+
+    if resumes is None:
+        abort(503)
+
+    # Most recent successfully processed resume.
     latest = next(
-        (r for r in resumes if r["status"] == "Parsed"),
-        None
+        (r for r in resumes if r["status"] == "processed"),
+        None,
     )
 
     return render_template(
         "dashboard.html",
         resumes=resumes,
         latest=latest,
-        views=[a for a in ACCESS_LOG if a["student"] == user["email"]][:10],   # Sprint 6, US-17
+        views=[
+            a for a in ACCESS_LOG
+            if a["student"] == user["email"]
+        ][:10],
     )
 
 
@@ -617,15 +773,105 @@ def compare_skills(resume, description):
             "match_percent": round(100 * len(present) / len(required)) if required else 0}
 
 
+
 @app.route("/resume/<resume_id>")
 @login_required
 def view_resume(resume_id):
+    # Existing locally parsed resumes
     resume = find_resume(resume_id)
-    if resume is None or resume["status"] != "Parsed":
-        abort(404)
-    analysis = analyze_resume(resume["parsed"])
-    return render_template("resume.html", resume=resume, p=resume["parsed"], analysis=analysis,
-                           review=REVIEWS.get(resume["id"]))
+
+    if resume is not None:
+        if resume["status"] != "Parsed":
+            abort(404)
+
+        parsed = resume["parsed"]
+        analysis = analyze_resume(parsed)
+
+        backend_id = resume.get("backend_resume_id")
+        detailed_analysis = None
+
+        if backend_id:
+            response = api(
+                "GET",
+                f"/resumes/{backend_id}/analysis",
+                token=session["access_token"],
+            )
+            if response.status_code == 200:
+                detailed_analysis = response.json()
+
+    else:
+        # Previously uploaded resumes stored in PostgreSQL
+        saved_resumes = get_saved_resumes()
+
+        if saved_resumes is None:
+            abort(503)
+
+        resume = next(
+            (r for r in saved_resumes if r["id"] == resume_id),
+            None,
+        )
+
+        if resume is None:
+            abort(404)
+
+        if resume["status"] != "processed":
+            flash("Resume processing is not complete yet.", "warning")
+            return redirect(url_for("dashboard"))
+
+        parsed, detailed_analysis = get_resume_details(resume_id)
+
+        if parsed is None:
+            flash("Saved extraction data is unavailable.", "warning")
+            return redirect(url_for("dashboard"))
+
+        # Use only actual saved scores; do not recalculate
+        # a preliminary score from incomplete extraction data.
+        score = resume.get("overall_score")
+
+        analysis = {
+            "score": score,
+            "summary": (
+                "Saved backend analysis"
+                if score is not None
+                else "Detailed scoring not available yet"
+            ),
+            "skills": [
+                {
+                    "name": "Extracted skills",
+                    "skills": [
+                        s for section in parsed["sections"]
+                        if section["key"] == "skills"
+                        for s in section["content"].split("\n\n")
+                    ],
+                }
+            ],
+            "skill_count": len(
+                next(
+                    (
+                        section["content"].split("\n\n")
+                        for section in parsed["sections"]
+                        if section["key"] == "skills"
+                    ),
+                    [],
+                )
+            ),
+            "criteria": [],
+            "method_note": (
+                "Score is retrieved from saved backend analysis."
+                if score is not None
+                else "No completed backend score is available."
+            ),
+        }
+
+    return render_template(
+        "resume.html",
+        resume=resume,
+        p=parsed,
+        analysis=analysis,
+        detailed_analysis=detailed_analysis,
+        review=REVIEWS.get(resume["id"]),
+    )
+
 # ---------------------------------------------------------
 # Sprint 5 - US-15: Placement Dashboard and Reports
 # ---------------------------------------------------------
