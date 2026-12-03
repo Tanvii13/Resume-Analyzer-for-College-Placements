@@ -105,8 +105,26 @@ PERMISSIONS = {
 
 LOGIN_LIMIT, LOGIN_WINDOW = 5, timedelta(minutes=10)   # 5 wrong passwords -> wait 10 minutes
 
-# US-18: the human decision options. None of them is "reject": the tool never decides.
-REVIEW_OPTIONS = ["Not reviewed yet", "Ready for placement drives", "Needs support before drives", "Follow up with student"]
+# Counselor statuses and explicit human placement decisions; the tool never decides.
+REVIEW_OPTIONS = ["Pending Review", "Approved for Placement", "Revision Needed"]
+PLACEMENT_OPTIONS = {
+    "SHORTLISTED_BY_OFFICER": "Shortlisted by officer",
+    "REJECTED_BY_OFFICER": "Rejected by officer",
+    "REFERRED_FOR_MANUAL_EVALUATION": "Referred for manual evaluation",
+}
+
+
+def backend_json(method, path, **kwargs):
+    response = api(method, path, token=session["access_token"], **kwargs)
+    if response.status_code not in {200, 201}:
+        abort(response.status_code)
+    return response.json()
+
+
+def saved_review(row):
+    return {"decision": row["status"], "note": row.get("notes"),
+            "by": row["reviewer_name"], "when": row["reviewed_at"]}
+
 
 # Curated sample opportunities for the Sprint 4 prototype. Replace with a verified feed later.
 OPPORTUNITIES = [
@@ -454,6 +472,26 @@ def normalize_extraction(extraction):
     }
 
 
+def saved_analysis_summary(parsed, detailed_analysis, score=None):
+    payload = (detailed_analysis or {}).get("full_analysis", {})
+    if payload.get("overall_score") is not None:
+        score = payload["overall_score"]
+    skills = next((section["content"].split("\n\n") for section in parsed["sections"] if section["key"] == "skills"), [])
+    return {
+        "score": score,
+        "summary": payload.get("score_label") or "Detailed analysis pending",
+        "skills": [{"name": "Extracted skills", "skills": skills}],
+        "skill_count": len(skills),
+        "criteria": [
+            {"title": key.replace("_", " ").title(),
+             "passed": component["score"] >= component["max_score"],
+             "detail": f"{component['score']} / {component['max_score']}: {component['reason']}"}
+            for key, component in payload.get("component_scores", {}).items()
+        ],
+        "method_note": "Saved Sprint 3 analysis of the resume document; a supporting assessment, not a hiring decision.",
+    }
+
+
 def analyze_resume(parsed):
     """Create a transparent, rule-based Sprint 2 snapshot from parsed resume text."""
     content = "\n".join(section["content"] for section in parsed["sections"]).lower()
@@ -524,12 +562,8 @@ def inject_globals():
 @app.before_request
 def security_checks():
     """Sprint 6: runs before every request.
-    1. Delete uploads past the retention period (checked at most once an hour).       US-17
-    2. A turned-off account, or 30 idle minutes without "Remember", ends the session.  US-16
-    3. A form sent without this session's token is refused (CSRF).                     US-16"""
-    if datetime.now() - LAST_PURGE["at"] > timedelta(hours=1):
-        LAST_PURGE["at"] = datetime.now()
-        purge_expired()
+    A turned-off account or idle timeout ends the session. Every POST form must
+    supply this session's CSRF token. Retention deletion is admin-triggered in FastAPI."""
     if request.endpoint in {"static", "logout"}:
         request.identity = None
     user = current_user()
@@ -688,10 +722,7 @@ def dashboard():
         "dashboard.html",
         resumes=resumes,
         latest=latest,
-        views=[
-            a for a in ACCESS_LOG
-            if a["student"] == user["email"]
-        ][:10],
+        views=backend_json("GET", "/resumes/access-history")["views"][:10],
     )
 
 
@@ -1060,142 +1091,54 @@ def view_resume(resume_id):
 @app.route("/staff/dashboard")
 @permission_required("view_reports")
 def staff_dashboard():
-    students = [
-        student for student in directory().values()
-        if student["role"] == "student"
-    ]
+    response = api("GET", "/staff/dashboard", token=session["access_token"])
+    if response.status_code != 200:
+        abort(response.status_code)
+    return render_template("staff_dashboard.html", **response.json())
 
-    total_resumes = 0
-    students_with_resumes = 0
-    scores = []
-    skill_counts = {}
-    improvement_counts = {}
-
-    for student in students:
-        email = student["email"]
-
-        parsed_resumes = [
-            resume for resume in RESUMES.get(email, [])
-            if resume["status"] == "Parsed"
-            and resume.get("parsed") is not None
-        ]
-
-        total_resumes += len(parsed_resumes)
-
-        if not parsed_resumes:
-            continue
-
-        students_with_resumes += 1
-
-        # Use the student's latest successfully parsed resume
-        latest = parsed_resumes[0]
-        analysis = analyze_resume(latest["parsed"])
-
-        scores.append(analysis["score"])
-
-        for group in analysis["skills"]:
-            for skill in set(group["skills"]):
-                skill_counts[skill] = skill_counts.get(skill, 0) + 1
-
-        for criterion in analysis["criteria"]:
-            if not criterion["passed"]:
-                area = criterion["title"]
-                improvement_counts[area] = (
-                    improvement_counts.get(area, 0) + 1
-                )
-
-    metrics = {
-        "total_students": len(students),
-        "students_with_resumes": students_with_resumes,
-        "total_resumes": total_resumes,
-        "average_score": (
-            round(sum(scores) / len(scores), 1)
-            if scores else None
-        ),
-    }
-
-    common_skills = sorted(
-        skill_counts.items(),
-        key=lambda item: (-item[1], item[0])
-    )[:10]
-
-    improvement_areas = sorted(
-        improvement_counts.items(),
-        key=lambda item: (-item[1], item[0])
-    )[:10]
-
-    return render_template(
-        "staff_dashboard.html",
-        metrics=metrics,
-        common_skills=common_skills,
-        improvement_areas=improvement_areas
-    )
 
 @app.route("/staff/students")
 @staff_required
 def staff_students():
-    students = []
-
-    for email, student in directory().items():
-        if student["role"] != "student":
-            continue
-
-        parsed_resumes = [
-            r for r in RESUMES.get(email, [])
-            if r["status"] == "Parsed"
-            and r.get("parsed") is not None
-        ]
-
-        latest = parsed_resumes[0] if parsed_resumes else None
-
-        students.append({
-            "name": student["name"],
-            "email": email,
-            "resume_count": len(parsed_resumes),
-            "latest": latest,
-            "score": analyze_resume(latest["parsed"])["score"]
-                     if latest else None,
-            "review": REVIEWS.get(latest["id"]) if latest else None,   # Sprint 6, US-18
-        })
-
-    students.sort(key=lambda s: s["name"].lower())
-
-    return render_template(
-        "staff_students.html",
-        students=students
-    )
+    response = api("GET", "/staff/students", token=session["access_token"])
+    if response.status_code != 200:
+        abort(response.status_code)
+    students = response.json()["students"]
+    return render_template("staff_students.html", students=students)
 
 
 @app.route("/staff/students/<student_email>/resumes/<resume_id>")
 @staff_required
 def staff_resume_analysis(student_email, resume_id):
-    student = directory().get(student_email)
+    student, resume, detailed_analysis = get_staff_resume(student_email, resume_id)
+    reviews = backend_json("GET", f"/officer/students/{student['id']}/resumes/{resume_id}/reviews")["reviews"]
+    decision_audit = backend_json("GET", f"/placements/candidates/{student['id']}/decision-audit")
+    return render_template(
+        "staff_analysis.html", student=student, resume=resume,
+        analysis=saved_analysis_summary(resume["parsed"], detailed_analysis, resume.get("overall_score")),
+        detailed_analysis=detailed_analysis,
+        review=saved_review(reviews[0]) if reviews else None,
+        review_history=[saved_review(r) for r in reviews], review_options=REVIEW_OPTIONS,
+        decision_audit=decision_audit, placement_options=PLACEMENT_OPTIONS,
+        can_submit_review=current_user()["role"] == "career_counselor",
+        can_submit_decision=current_user()["role"] == "placement_officer",
 
+    )
+
+
+def get_staff_resume(student_email, resume_id):
+    student = directory().get(student_email)
     if student is None or student["role"] != "student":
         abort(404)
-
-    resume = next(
-        (
-            r for r in RESUMES.get(student_email, [])
-            if r["id"] == resume_id
-            and r["status"] == "Parsed"
-            and r.get("parsed") is not None
-        ),
-        None
-    )
-
-    if resume is None:
-        abort(404)
-
-    log_access(student, resume)            # Sprint 6, US-17: the student can see this view
-    return render_template(
-        "staff_analysis.html",
-        student=student,
-        resume=resume,
-        analysis=analyze_resume(resume["parsed"]),
-        review=REVIEWS.get(resume["id"]),
-        review_options=REVIEW_OPTIONS,
-    )
+    response = api("GET", f"/staff/students/{student['id']}/resumes/{resume_id}/analysis", token=session["access_token"])
+    if response.status_code != 200:
+        abort(response.status_code)
+    payload = response.json()
+    item = payload["resume"]
+    resume = {**item, "filename": item["original_filename"],
+              "uploaded": item["uploaded_at"][:16].replace("T", " "),
+              "parsed": normalize_extraction(payload["extraction"])}
+    return student, resume, payload["analysis"]
 
 
 # ===========================================================================
@@ -1206,16 +1149,37 @@ def staff_resume_analysis(student_email, resume_id):
 @app.route("/staff/students/<student_email>/resumes/<resume_id>/review", methods=["POST"])
 @permission_required("review_students")
 def save_review(student_email, resume_id):
-    """The officer records their own judgement. The score is shown next to it, never instead of it."""
-    resume = next((r for r in RESUMES.get(student_email, []) if r["id"] == resume_id), None)
-    if resume is None:
-        abort(404)
+    student, _, _ = get_staff_resume(student_email, resume_id)
+    if current_user()["role"] != "career_counselor":
+        abort(403)
     decision = request.form.get("decision", "")
     if decision not in REVIEW_OPTIONS:
         abort(400)
-    REVIEWS[resume_id] = {"decision": decision, "note": request.form.get("note", "").strip()[:500],
-                          "by": current_user()["name"], "when": datetime.now().strftime("%b %d, %Y · %H:%M")}
+    backend_json("POST", f"/officer/students/{student['id']}/resumes/{resume_id}/reviews",
+                 json={"status": decision, "notes": request.form.get("note", "").strip()})
     flash("Your review was saved.", "success")
+    return redirect(url_for("staff_resume_analysis", student_email=student_email, resume_id=resume_id))
+
+
+@app.post("/staff/students/<student_email>/resumes/<resume_id>/decision")
+@permission_required("review_students")
+def save_placement_decision(student_email, resume_id):
+    if current_user()["role"] != "placement_officer":
+        abort(403)
+    student, _, _ = get_staff_resume(student_email, resume_id)
+    decision = request.form.get("decision", "")
+    rationale = request.form.get("rationale", "").strip()
+    if decision not in PLACEMENT_OPTIONS or not 15 <= len(rationale) <= 2000:
+        flash("Choose a decision and provide a rationale of 15–2000 characters.", "error")
+    else:
+        response = api("POST", f"/placements/candidates/{student['id']}/record-decision",
+                       token=session["access_token"], json={"decision": decision, "rationale": rationale})
+        if response.status_code == 409:
+            flash("This is already the current decision. Choose a different decision to change it.", "error")
+        elif response.status_code != 200:
+            abort(response.status_code)
+        else:
+            flash("Your placement decision and rationale were saved.", "success")
     return redirect(url_for("staff_resume_analysis", student_email=student_email, resume_id=resume_id))
 
 
@@ -1291,17 +1255,14 @@ def privacy():
 @app.route("/fairness/report", methods=["POST"])
 @login_required
 def report_concern():
-    concern = request.form.get("concern", "").strip()[:600]
-    if not concern:
-        flash("Please describe what looks unfair.", "error")
-    else:
-        user = current_user()
-        FAIRNESS_ISSUES.insert(0, {"id": uuid.uuid4().hex[:8], "when": datetime.now().strftime("%b %d, %Y · %H:%M"),
-                                   "source": f"Reported by {user['name']} ({ROLES[user['role']]})",
-                                   "about": request.form.get("about", "")[:120], "detail": concern,
-                                   "status": "Open", "resolution": ""})
-        flash("Thanks. Your concern was recorded for the admin to review.", "success")
-    return redirect(request.form.get("next") if (request.form.get("next") or "").startswith("/") else url_for("dashboard"))
+    concern = request.form.get("concern", "").strip()
+    resume_id = request.form.get("resume_id", "")
+    if not concern or not resume_id:
+        abort(400)
+    backend_json("POST", "/fairness/concerns", json={"resume_id": resume_id, "description": concern})
+    flash("Your concern was saved for the admin to review.", "success")
+    destination = request.form.get("next", "")
+    return redirect(destination if destination.startswith("/") and not destination.startswith("//") else url_for("dashboard"))
 
 
 # ----- Admin pages ------------------------------------------------------------
@@ -1311,7 +1272,7 @@ def admin_access():
     """US-16: every account, its role and status, and what each role may do."""
     users = sorted(directory().values(), key=lambda u: (u["role"] != "admin", u["role"] == "student", u["name"].lower()))
     return render_template("admin_access.html", users=users, permissions=PERMISSIONS,
-                           audit_log=[a for a in AUDIT_LOG if a["action"].startswith(("Changed", "Turned"))][:10])
+                           audit_log=backend_json("GET", "/admin/data")["audit_log"][:10])
 
 
 @app.route("/admin/access/<path:email>", methods=["POST"])
@@ -1335,10 +1296,6 @@ def admin_update_user(email):
                  json={"email": email, "role": role, "active": active})
     if result.status_code != 200:
         abort(result.status_code if result.status_code in {400, 403, 404, 409} else 503)
-    if role != target["role"]:
-        audit("Changed role", f"{target['name']}: {ROLES[target['role']]} → {ROLES[role]}")
-    if active != target.get("active", True):
-        audit("Turned account " + ("on" if active else "off"), target["name"])
     flash(f"Access for {target['name']} was updated.", "success")
     return redirect(url_for("admin_access"))
 
@@ -1346,73 +1303,47 @@ def admin_update_user(email):
 @app.route("/admin/fairness")
 @permission_required("review_fairness")
 def admin_fairness():
-    """US-19: the factors, the check, and every issue recorded for review."""
-    return render_template("admin_fairness.html", scoring=fairness.SCORING_FACTORS,
-                           matching_factors=fairness.MATCHING_FACTORS, not_used=fairness.NOT_USED,
-                           run=FAIRNESS_RUNS[0] if FAIRNESS_RUNS else None, issues=FAIRNESS_ISSUES)
+    records = backend_json("GET", "/admin/fairness/audit-logs")["audit_logs"]
+    metrics = backend_json("GET", "/admin/governance/decision-metrics")
+    return render_template("admin_fairness.html", issues=records, metrics=metrics,
+                           run=backend_json("GET", "/admin/fairness/checks/latest")["run"])
 
 
-@app.route("/admin/fairness/run", methods=["POST"])
+@app.post("/admin/fairness/run")
 @permission_required("review_fairness")
 def admin_run_fairness():
-    """Re-run every analysed resume (and the sample resumes) with only personal details changed."""
-    texts = []
-    for name in ("sample_resume.pdf", "sample_resume.docx"):
-        path = os.path.join(app.root_path, "sample_resumes", name)
-        if os.path.exists(path):
-            texts.append((name, "Test resume", parse_resume(path, name.rsplit(".", 1)[1])["text"]))
-    for email, resumes in RESUMES.items():
-        for r in resumes:
-            if r["status"] == "Parsed" and r["parsed"].get("text"):
-                texts.append((r["filename"], directory()[email]["name"] if email in directory() else email, r["parsed"]["text"]))
-    rows = []
-    for filename, owner, text in texts:
-        result = fairness.check_text(text, analyze_resume, compare_skills, OPPORTUNITIES)
-        rows.append({"file": filename, "owner": owner, **result})
-        for issue in result["issues"]:          # criterion 3: recorded for review
-            FAIRNESS_ISSUES.insert(0, {"id": uuid.uuid4().hex[:8], "when": datetime.now().strftime("%b %d, %Y · %H:%M"),
-                                       "source": "Automatic fairness check", "about": f"{filename} ({owner})",
-                                       "detail": f"“{issue['variant']}” changed {issue['field']}: {issue['before']} → {issue['after']}",
-                                       "status": "Open", "resolution": ""})
-    run = {"when": datetime.now().strftime("%b %d, %Y · %H:%M"), "rows": rows,
-           "checks": sum(r["checks"] for r in rows), "passed": sum(r["passed"] for r in rows)}
-    FAIRNESS_RUNS.insert(0, run)
-    audit("Ran the fairness check", f"{run['passed']} of {run['checks']} checks passed")
-    return redirect(url_for("admin_fairness") + "#check")
+    result = backend_json("POST", "/admin/fairness/checks")
+    flash(f"Fairness check saved: {result['passed']}/{result['checks']} comparisons unchanged; "
+          f"{result['failed_resumes']} resumes could not be checked.", "success" if not result['failed_resumes'] else "warning")
+    return redirect(url_for("admin_fairness"))
 
 
-@app.route("/admin/fairness/<issue_id>/resolve", methods=["POST"])
+@app.post("/admin/fairness/<issue_id>/resolve")
 @permission_required("review_fairness")
 def admin_resolve_issue(issue_id):
-    issue = next((i for i in FAIRNESS_ISSUES if i["id"] == issue_id), None)
-    if issue is None:
-        abort(404)
-    issue.update(status="Reviewed", resolution=request.form.get("resolution", "").strip()[:500],
-                 reviewed_by=current_user()["name"])
-    audit("Reviewed a fairness issue", issue["about"])
-    return redirect(url_for("admin_fairness") + "#issues")
+    backend_json("POST", f"/admin/fairness/{issue_id}/resolve",
+                 json={"resolution": request.form.get("resolution", "").strip()})
+    flash("The fairness issue was reviewed and saved.", "success")
+    return redirect(url_for("admin_fairness"))
 
 
-@app.route("/admin/data")
+@app.get("/admin/data")
 @permission_required("manage_data")
 def admin_data():
-    """US-17: retention, who opened which student's analysis, and admin actions."""
-    cutoff = datetime.now() - timedelta(days=app.config["RETENTION_DAYS"])
-    uploads = [r for rs in RESUMES.values() for r in rs]
-    students = [u for u in directory().values() if u["role"] == "student"]
-    return render_template("admin_data.html", uploads=len(uploads),
-                           expired=sum(datetime.fromisoformat(r.get("uploaded_at", datetime.now().isoformat())) < cutoff for r in uploads),
-                           consented=sum(bool(u.get("consent_at")) for u in students), students=len(students),
-                           access_log=ACCESS_LOG[:50], audit_log=AUDIT_LOG[:50])
+    data = backend_json("GET", "/admin/data")
+    retention = backend_json("GET", "/admin/retention/audit")
+    return render_template("admin_data.html", **data,
+                           uploads=retention["summary"]["total_resumes"],
+                           expired=retention["summary"]["expired_resumes"],
+                           policy_days=retention["policy"]["retention_days"])
 
 
-@app.route("/admin/data/purge", methods=["POST"])
+@app.post("/admin/data/purge")
 @permission_required("manage_data")
 def admin_purge():
-    removed = purge_expired()
-    audit("Deleted expired uploads", f"{removed} older than {app.config['RETENTION_DAYS']} days")
-    flash(f"Deleted {removed} upload{'s' if removed != 1 else ''} past the retention period." if removed
-          else "Nothing is past the retention period.", "success")
+    result = backend_json("POST", "/admin/retention/purge")
+    flash(f"Deleted {result['removed']} expired uploads. {result['failed']} could not be removed.",
+          "error" if result["failed"] else "success")
     return redirect(url_for("admin_data"))
 
 

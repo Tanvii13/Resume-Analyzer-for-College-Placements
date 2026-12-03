@@ -55,7 +55,6 @@ async def validate_resume(file: UploadFile) -> dict:
                 )
 
             reader = PdfReader(BytesIO(content), strict=False)
-            reader = PdfReader(BytesIO(content), strict=False)
 
             if reader.is_encrypted:
                 raise HTTPException(
@@ -125,8 +124,40 @@ def extract_resume_details(content: bytes, extension: str) -> dict:
     extracted_text = ""
 
     try:
-        if extension == ".pdf":
-            reader = PdfReader(BytesIO(content), strict=True)
+        if ext == ".pdf":
+            # Prefer PyMuPDF when available for accurate word spacing and link annotations.
+            pymupdf_error: Exception | None = None
+            try:
+                import pymupdf
+
+                with pymupdf.open(stream=content, filetype="pdf") as doc:
+                    if doc.is_encrypted:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Password-protected PDFs are not supported.",
+                        )
+                    page_count = len(doc)
+                    text_parts = []
+                    for page in doc:
+                        page_text = page.get_text("text") or ""
+                        if page_text.strip():
+                            text_parts.append(page_text)
+                        for link in page.get_links() or []:
+                            uri = (link.get("uri") or "").strip()
+                            if uri and uri not in links:
+                                links.append(uri)
+                    extracted_text = "\n".join(text_parts)
+            except ImportError:
+                pass
+            except HTTPException:
+                raise
+            except Exception as exc:
+                pymupdf_error = exc
+
+            # Fallback to pypdf when PyMuPDF is unavailable, failed, or yielded no text.
+            if not extracted_text.strip():
+                try:
+                    reader = PdfReader(BytesIO(content), strict=False)
 
                     if reader.is_encrypted:
                         raise HTTPException(
@@ -152,7 +183,7 @@ def extract_resume_details(content: bytes, extension: str) -> dict:
                         raise ValueError("Unable to read PDF.") from pymupdf_error
                     raise
 
-        elif extension == ".docx":
+        elif ext == ".docx":
             document = Document(BytesIO(content))
 
             text_parts = []

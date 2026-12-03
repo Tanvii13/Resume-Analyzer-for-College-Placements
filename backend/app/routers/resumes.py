@@ -1228,3 +1228,9 @@ def get_resume_analysis_modules(
             status_code=404,
             detail="Analysis not found yet. Call POST /resumes/{resume_id}/analyze first.",
         )
+
+
+@router.get('/access-history')
+def own_access_history(current_user: UserResponse = Depends(get_current_user)):
+    from app.services.admin_records import access_history
+    return {'views': access_history(current_user.email)}
