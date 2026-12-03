@@ -1,13 +1,13 @@
 /* =========================================================
-   Resume Analyzer — layout and components
+   Resume Analyzer â€” layout and components
    NOTE: liquid.css is loaded after this file on every page and re-skins it
    into the Liquid Glass look (colours, glass material, buttons, motion).
    Follows Apple's Human Interface Guidelines (Liquid Glass, Materials,
    Color, Typography, Accessibility), translated for the web.
 
    Two layers, like Apple's system:
-   1. CONTENT layer  — solid surfaces (cards, lists, the resume). No glass.
-   2. FUNCTIONAL layer — controls that float above content: nav bar,
+   1. CONTENT layer  â€” solid surfaces (cards, lists, the resume). No glass.
+   2. FUNCTIONAL layer â€” controls that float above content: nav bar,
       tab bar, segmented controls, sheets, notifications. Glass lives here only.
 
    Sections: 1 Tokens  2 Base  3 Wallpaper  4 Layout  5 Glass
@@ -15,7 +15,7 @@
              11 Accessibility settings  12 Responsive
 
    Every text colour below passes WCAG AA (4.5:1) in BOTH appearances.
-   The app follows the device's light/dark setting — no in-app switch,
+   The app follows the device's light/dark setting â€” no in-app switch,
    as Apple recommends.
    ========================================================= */
 
@@ -29,12 +29,12 @@
   --fill: #ececf0;               /* text fields, inactive chips */
   --fill-2: rgba(120, 120, 128, 0.12);
   --label: #1d1d1f;              /* primary text */
-  --label-2: #636366;            /* secondary text   5.0–6.0:1 */
+  --label-2: #636366;            /* secondary text   5.0â€“6.0:1 */
   --separator: rgba(60, 60, 67, 0.18);
   --tint: #0066cc;               /* links, selected icons  5.1:1 */
   --accent: #0071e3;             /* prominent button fill (white label 4.7:1) */
   --accent-hover: #0077ed;
-  --hl: #ffcc00;                 /* highlighter — content only */
+  --hl: #ffcc00;                 /* highlighter â€” content only */
   --hl-ink: #1d1d1f;
   --green: #1f7a35;
   --red: #d70015;
@@ -72,9 +72,9 @@
     --fill: #2c2c2e;
     --fill-2: rgba(120, 120, 128, 0.28);
     --label: #f5f5f7;
-    --label-2: #a1a1a6;            /* 5.4–8.2:1 */
+    --label-2: #a1a1a6;            /* 5.4â€“8.2:1 */
     --separator: rgba(84, 84, 88, 0.6);
-    --tint: #2997ff;               /* 5.6–7.0:1 */
+    --tint: #2997ff;               /* 5.6â€“7.0:1 */
     --accent: #0071e3;
     --accent-hover: #0a7cf0;
     --hl: #ffd60a;
@@ -106,7 +106,7 @@ body {
   margin: 0;
   min-height: 100vh;
   font-family: var(--font);
-  font-size: 1.0625rem;          /* 17px — Apple's default body size */
+  font-size: 1.0625rem;          /* 17px â€” Apple's default body size */
   line-height: 1.47;
   letter-spacing: -0.011em;
   color: var(--label);
@@ -234,14 +234,14 @@ svg { flex-shrink: 0; }
 .strength[data-level="2"] i:nth-child(-n+2) { background: var(--orange); }
 .strength[data-level="3"] i:nth-child(-n+3) { background: var(--green); }
 
-/* Segmented control (role picker, audience switch) — a glass lens slides under the choice.
+/* Segmented control (role picker, audience switch) â€” a glass lens slides under the choice.
    Labels stay monochrome, as Apple does on glass; the lens shows the selection. */
 .role-tabs {
-  position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 3px; border-radius: 980px; background: var(--fill-2);
 }
 .role-indicator {
-  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3);
+  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4);
   border-radius: 980px; background: var(--lens); box-shadow: var(--lens-shadow); pointer-events: none;
   transition: transform .5s var(--spring);
 }
@@ -290,7 +290,7 @@ svg { flex-shrink: 0; }
 .count-pill { font-size: 0.8125rem; font-weight: 600; color: var(--label-2); padding: 2px 9px; border-radius: 980px; background: var(--fill-2); letter-spacing: 0; }
 .label-caps { font-size: 0.8125rem; font-weight: 600; color: var(--label-2); margin: 0 0 8px; }
 
-/* Inset grouped list — like iOS Settings */
+/* Inset grouped list â€” like iOS Settings */
 .list { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--r-card); overflow: hidden; box-shadow: var(--card-shadow); }
 .list-head { font-size: 0.8125rem; font-weight: 600; color: var(--label-2); margin: 0 0 8px 18px; }
 .list-row { position: relative; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 12px 18px; }
@@ -377,7 +377,6 @@ a.list-row:hover { background: var(--fill-2); text-decoration: none; }
 .auth-heading h2 { font-size: 1.375rem; }
 .auth-heading p { font-size: 0.9375rem; color: var(--label-2); }
 .auth-switch { text-align: center; font-size: 0.9375rem; color: var(--label-2); }
-.demo-hint { text-align: center; font-size: 0.8125rem; color: var(--label-2); }
 
 /* Page header with a large title */
 .page-head { display: grid; gap: 6px; }
@@ -736,3 +735,46 @@ a.list-row:hover { background: var(--fill-2); text-decoration: none; }
         grid-template-columns: 1fr;
     }
 }
+
+/* Sprint 6 - Security, Privacy & Responsible Use
+   New parts only. They reuse the existing cards, tables, lists and colours. */
+
+.assist-note { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; padding: 14px 16px; border-radius: var(--r-field, 14px); background: var(--fill-2); font-size: 0.9375rem; }
+.assist-note svg { width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; color: var(--tint); }
+.assist-note p { margin: 0; color: var(--label-2); }
+.assist-note .assist-title { margin-bottom: 4px; font-weight: 600; color: var(--label); }
+.staff-panel + .assist-note, .page > .assist-note { margin: 0 0 24px; }
+
+.concern { margin-top: 14px; font-size: 0.9375rem; }
+.concern summary { cursor: pointer; color: var(--tint); font-weight: 500; }
+.concern-form, .review-form { display: grid; gap: 8px; max-width: 620px; margin-top: 12px; }
+.concern-form label, .review-form label { font-size: 0.875rem; font-weight: 600; }
+.concern-form textarea, .review-form textarea, .review-form select, .s6-select, .s6-input {
+  width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-field, 14px);
+  background: var(--fill); color: var(--label); font: inherit; box-shadow: inset 0 0 0 1px var(--separator); }
+.s6-select { width: auto; min-width: 9.5em; padding: 8px 10px; }
+.s6-select option, .review-form select option { color: #111; }
+.concern-form .btn, .review-form .btn { justify-self: start; }
+.review-saved { margin: 0 0 6px; }
+
+.consent { align-items: flex-start; margin: 14px 0 2px; font-size: 0.875rem; line-height: 1.45; color: var(--label-2); }
+.consent input { flex-shrink: 0; margin-top: 1px; }
+.privacy-section { margin-top: 32px; }
+.privacy-controls { margin: 10px 4px 0; }
+.delete-resume { margin-top: 18px; text-align: center; }
+.link-danger { border: 0; background: none; padding: 6px 8px; color: var(--red); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.link-danger:hover { text-decoration: underline; }
+
+.s6-facts { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; color: var(--label-2); }
+.s6-subhead { margin-top: 26px; font-size: 1.125rem; }
+.s6-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--separator); }
+.perm-table td:not(:first-child), .perm-table th:not(:first-child) { text-align: center; }
+.perm-yes { color: var(--green); font-weight: 700; }
+.perm-no { color: var(--label-2); opacity: 0.6; }
+.resolve-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.resolve-form .s6-input { flex: 1 1 14em; width: auto; }
+.privacy-page { max-width: 980px; }
+.access-users td { vertical-align: middle; }
+.access-users td:nth-child(2) { overflow-wrap: anywhere; }
+
+.role-tabs:has(.role-tab:nth-of-type(4) input:checked) .role-indicator { transform: translateX(300%); }
