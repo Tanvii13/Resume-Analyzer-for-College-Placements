@@ -44,6 +44,9 @@ from app.schemas.privacy_schemas import (
 from app.services.upload_service import (
     validate_resume,
     extract_resume_text,
+    upload_file_to_storage,
+    download_file_from_storage,
+    delete_file_from_storage,
 )
 
 from app.services.skill_extractor import SkillExtractor
@@ -52,9 +55,12 @@ from app.services.resume_section_extractor import extract_resume_sections
 from app.services.persistence_service import (
     save_extraction,
     get_extraction,
+    save_resume_analysis,
+    get_saved_resume_analysis,
     ResumeNotFoundError,
     ExtractionNotFoundError,
 )
+from app.nlp.analysis import ResumeAnalysisPipeline
 
 from app.services.suggestion_service import SuggestionService
 from app.services.jd_matcher import JDMatcherService
@@ -130,14 +136,6 @@ def get_owned_resume_data(
             detail="Invalid resume storage path.",
         )
 
-    stored_path = STORAGE_DIR / storage_key
-
-    if not stored_path.is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Uploaded resume file not found.",
-        )
-
     try:
         extracted_data = get_extraction(
             parsed_resume_id,
@@ -147,7 +145,7 @@ def get_owned_resume_data(
         extracted_data = None
 
     resume_text = extract_resume_text(
-        stored_path.read_bytes(),
+        download_file_from_storage(storage_key),
         f".{file_type.lower()}",
     )
 
@@ -172,16 +170,12 @@ async def upload_resume(
 
     storage_key = f"{uuid4().hex}{validated_file['extension']}"
 
-    STORAGE_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    stored_path = STORAGE_DIR / storage_key
-
     try:
-        with stored_path.open("xb") as stored_file:
-            stored_file.write(validated_file["content"])
+        upload_file_to_storage(
+            storage_key=storage_key,
+            content=validated_file["content"],
+            extension=validated_file["extension"],
+        )
 
         user_id = ResumeRepository.get_active_user_id(
             current_user.email
@@ -197,7 +191,7 @@ async def upload_resume(
 
     except UserNotFoundError:
         try:
-            stored_path.unlink(missing_ok=True)
+            delete_file_from_storage(storage_key)
         except OSError:
             logger.exception(
                 "Could not remove uploaded resume file."
@@ -210,7 +204,7 @@ async def upload_resume(
 
     except Exception as exc:
         try:
-            stored_path.unlink(missing_ok=True)
+            delete_file_from_storage(storage_key)
         except OSError:
             logger.exception(
                 "Could not remove uploaded resume file."
@@ -294,15 +288,7 @@ async def extract_resume(
                 "Invalid resume storage path."
             )
 
-        stored_path = STORAGE_DIR / storage_key
-
-        if not stored_path.is_file():
-            raise HTTPException(
-                status_code=404,
-                detail="Uploaded resume file not found.",
-            )
-
-        content = stored_path.read_bytes()
+        content = download_file_from_storage(storage_key)
 
         resume_text = extract_resume_text(
             content,
@@ -946,6 +932,7 @@ def erase_resume(
         )
 
         database_committed = True
+        delete_file_from_storage(storage_key)
 
         if pending_path is not None:
             try:
@@ -1001,3 +988,78 @@ def erase_resume(
             status_code=500,
             detail="Unable to erase resume. Please try again.",
         ) from exc
+
+
+# ==================================================
+# STUDENT RESUME LISTING & SPRINT 3 ANALYSIS APIS
+# ==================================================
+
+@router.get("")
+def list_my_resumes(
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """List all saved resumes from PostgreSQL for the logged-in student."""
+    try:
+        user_id = ResumeRepository.get_active_user_id(current_user.email)
+        resumes = ResumeRepository.list_resumes_by_user(user_id)
+        return {
+            "status": "success",
+            "count": len(resumes),
+            "resumes": resumes,
+        }
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=401,
+            detail="User account not found or inactive.",
+        )
+
+
+@router.post("/{resume_id}/analyze")
+def analyze_resume_modules(
+    resume_id: str,
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Run Sprint 3 NLP pipeline (Modules A-D) and save results in resume_analyses."""
+    try:
+        user_id = ResumeRepository.get_active_user_id(current_user.email)
+        meta = ResumeRepository.get_resume_metadata(resume_id, user_id)
+        content = download_file_from_storage(meta["storage_key"])
+        resume_text = extract_resume_text(content, f".{meta['file_type'].lower()}")
+        payload = ResumeAnalysisPipeline().analyze_text(
+            resume_text,
+            meta["original_filename"],
+        ).model_dump(mode="json")
+        saved = save_resume_analysis(resume_id, user_id, payload)
+        return {"status": "success", **saved}
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=401,
+            detail="User account not found or inactive.",
+        )
+    except (RepositoryResumeNotFoundError, ResumeNotFoundError):
+        raise HTTPException(
+            status_code=404,
+            detail="Resume not found.",
+        )
+
+
+@router.get("/{resume_id}/analysis")
+def get_resume_analysis_modules(
+    resume_id: str,
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Retrieve saved Sprint 3 analysis results for Modules A-D."""
+    try:
+        user_id = ResumeRepository.get_active_user_id(current_user.email)
+        saved = get_saved_resume_analysis(resume_id, user_id)
+        return {"status": "success", **saved}
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=401,
+            detail="User account not found or inactive.",
+        )
+    except ExtractionNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Analysis not found yet. Call POST /resumes/{resume_id}/analyze first.",
+        )
