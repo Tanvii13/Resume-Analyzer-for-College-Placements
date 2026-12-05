@@ -81,3 +81,21 @@ def get_student_review_history(
             resume_id=resume_id,
         ),
     }
+from app.repositories.resume_repository import ResumeRepository
+
+staff_router = APIRouter(prefix="/staff", tags=["Placement Staff"])
+
+
+@staff_router.get("/students/{student_id}/resumes")
+def list_student_resumes_for_staff(
+    student_id: str,
+    current_user: UserResponse = Depends(require_staff_or_counselor),
+):
+    """Return a student's saved resumes and latest scores for authorized staff."""
+    resumes = ResumeRepository.list_resumes_by_user(student_id)
+    return {
+        "status": "success",
+        "student_id": student_id,
+        "count": len(resumes),
+        "resumes": resumes,
+    }
