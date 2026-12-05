@@ -228,27 +228,43 @@ def get_extraction(resume_id, user_id):
         "projects": section_data.get("projects", []),
         "experience": section_data.get("experience", []),
     }
+
+
+def _extract_modules(analysis_payload: dict) -> dict:
+    """Build standardized Modules A-D from Sprint3AnalysisResult dict."""
+    return {
+        "resume_scoring": {
+            "overall_score": analysis_payload.get("overall_score"),
+            "max_score": analysis_payload.get("max_score", 100.0),
+            "score_label": analysis_payload.get("score_label"),
+            "component_scores": analysis_payload.get("component_scores") or {},
+            "strengths": analysis_payload.get("strengths") or [],
+        },
+        "formatting_analysis": analysis_payload.get("formatting_analysis") or {},
+        "content_quality": analysis_payload.get("content_quality_analysis") or {},
+        "improvement_areas": analysis_payload.get("improvement_areas") or {},
+    }
+
+
 def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
     """Save Sprint 3 NLP Modules A-D results into resume_analyses."""
     resume_id = UUID(str(resume_id))
     user_id = UUID(str(user_id))
 
-    scoring = analysis_payload.get("scoring") or {}
-    formatting = analysis_payload.get("formatting") or {}
-    content = analysis_payload.get("content") or {}
-    improvement = analysis_payload.get("improvement") or {}
+    modules = _extract_modules(analysis_payload)
+    comp = analysis_payload.get("component_scores") or {}
+    formatting = modules["formatting_analysis"]
+    improvement = modules["improvement_areas"]
 
-    overall_score = scoring.get("overall_score")
-    component_scores = scoring.get("component_scores") or {}
-    skills_score = component_scores.get("skills")
-    projects_score = component_scores.get("projects")
-    education_score = component_scores.get("education")
-    experience_score = component_scores.get("experience")
-    formatting_score = formatting.get("overall_score")
+    overall_score = analysis_payload.get("overall_score")
+    skills_score = (comp.get("skill_visibility") or {}).get("score")
+    projects_score = (comp.get("content_quality") or {}).get("score")
+    education_score = (comp.get("section_completeness") or {}).get("score")
+    formatting_score = formatting.get("formatting_score")
 
     serialized_payload = json.dumps(analysis_payload, ensure_ascii=False)
-    strengths_text = json.dumps(scoring.get("strengths", []), ensure_ascii=False)
-    weaknesses_text = json.dumps(improvement.get("issues", []), ensure_ascii=False)
+    strengths_text = json.dumps(analysis_payload.get("strengths") or [], ensure_ascii=False)
+    weaknesses_text = json.dumps(improvement.get("issues") or [], ensure_ascii=False)
 
     with get_connection() as connection:
         with connection.transaction():
@@ -272,7 +288,7 @@ def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
                 """,
                 (
                     resume_id, overall_score, skills_score, projects_score,
-                    education_score, experience_score, formatting_score,
+                    education_score, None, formatting_score,
                     overall_score, strengths_text, weaknesses_text, serialized_payload,
                 ),
             ).fetchone()
@@ -281,13 +297,10 @@ def save_resume_analysis(resume_id, user_id, analysis_payload: dict) -> dict:
         "analysis_id": str(row[0]),
         "resume_id": str(resume_id),
         "status": "completed",
+        "overall_score": float(overall_score) if overall_score is not None else None,
+        "formatting_score": float(formatting_score) if formatting_score is not None else None,
         "completed_at": row[1].isoformat() if row[1] else None,
-        "modules": {
-            "resume_scoring": scoring,
-            "formatting_analysis": formatting,
-            "content_quality": content,
-            "improvement_areas": improvement,
-        },
+        "modules": modules,
         "full_analysis": analysis_payload,
     }
 
@@ -328,11 +341,6 @@ def get_saved_resume_analysis(resume_id, user_id) -> dict:
         "overall_score": float(row[2]) if row[2] is not None else None,
         "formatting_score": float(row[3]) if row[3] is not None else None,
         "completed_at": row[5].isoformat() if row[5] else None,
-        "modules": {
-            "resume_scoring": full_payload.get("scoring") or {},
-            "formatting_analysis": full_payload.get("formatting") or {},
-            "content_quality": full_payload.get("content") or {},
-            "improvement_areas": full_payload.get("improvement") or {},
-        },
+        "modules": _extract_modules(full_payload),
         "full_analysis": full_payload,
     }
