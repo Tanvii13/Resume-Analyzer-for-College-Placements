@@ -1,4 +1,5 @@
-
+import os
+import httpx
 from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile
@@ -161,4 +162,91 @@ def extract_resume_text(content: bytes, extension: str) -> str:
             status_code=422,
             detail="Unable to extract text from the resume."
         ) from exc
+# =====================================================================
+# Private Supabase Storage Integration (uses httpx — already installed)
+# Falls back to local disk ONLY when SUPABASE_URL is unset (for pytest).
+# =====================================================================
 
+STORAGE_LOCAL_FALLBACK = Path(__file__).resolve().parents[2] / "storage" / "resumes"
+
+
+def _supabase_storage_config():
+    url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "resumes").strip() or "resumes"
+    return url, key, bucket
+
+
+def _supabase_headers(key: str, content_type: str | None = None) -> dict:
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "apikey": key,
+    }
+    if content_type:
+        headers["Content-Type"] = content_type
+        headers["x-upsert"] = "true"
+    return headers
+
+
+def upload_file_to_storage(storage_key: str, content: bytes, extension: str) -> None:
+    """Upload resume bytes to a Private Supabase Storage bucket."""
+    url, key, bucket = _supabase_storage_config()
+    if not url or not key:
+        STORAGE_LOCAL_FALLBACK.mkdir(parents=True, exist_ok=True)
+        (STORAGE_LOCAL_FALLBACK / storage_key).write_bytes(content)
+        return
+
+    mime = (
+        "application/pdf"
+        if extension.lower() == ".pdf"
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    endpoint = f"{url}/storage/v1/object/{bucket}/{storage_key}"
+    resp = httpx.post(
+        endpoint,
+        content=content,
+        headers=_supabase_headers(key, content_type=mime),
+        timeout=30.0,
+    )
+    if resp.status_code not in (200, 201):
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to upload resume to Supabase Storage ({resp.status_code}).",
+        )
+
+
+def download_file_from_storage(storage_key: str) -> bytes:
+    """Download resume bytes from the Private Supabase Storage bucket."""
+    url, key, bucket = _supabase_storage_config()
+    if not url or not key:
+        local_path = STORAGE_LOCAL_FALLBACK / storage_key
+        if not local_path.is_file():
+            raise HTTPException(status_code=404, detail="Uploaded resume file not found.")
+        return local_path.read_bytes()
+
+    endpoint = f"{url}/storage/v1/object/authenticated/{bucket}/{storage_key}"
+    resp = httpx.get(endpoint, headers=_supabase_headers(key), timeout=30.0)
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404, detail="Uploaded resume file not found in storage.")
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to download resume from Supabase Storage ({resp.status_code}).",
+        )
+    return resp.content
+
+
+def delete_file_from_storage(storage_key: str) -> None:
+    """Delete resume bytes from the Private Supabase Storage bucket."""
+    url, key, bucket = _supabase_storage_config()
+    if not url or not key:
+        (STORAGE_LOCAL_FALLBACK / storage_key).unlink(missing_ok=True)
+        return
+
+    endpoint = f"{url}/storage/v1/object/{bucket}/{storage_key}"
+    resp = httpx.delete(endpoint, headers=_supabase_headers(key), timeout=20.0)
+    if resp.status_code not in (200, 204, 404):
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to delete resume from Supabase Storage ({resp.status_code}).",
+        )
