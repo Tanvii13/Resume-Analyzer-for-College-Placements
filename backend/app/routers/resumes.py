@@ -418,7 +418,12 @@ async def retrieve_extraction(
             user_id,
         )
 
-        return extracted_data
+        return {
+            "skills": extracted_data["skills"],
+            "education": extracted_data["education"],
+            "projects": extracted_data["projects"],
+            "experience": extracted_data["experience"],
+        }
 
     except ResumeNotFoundError:
         raise HTTPException(
