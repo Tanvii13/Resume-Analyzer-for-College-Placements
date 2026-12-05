@@ -22,7 +22,7 @@
   <div class="stat-row">
     <div class="stat"><b>{{ p.sections|length }}</b><span>Sections found</span></div>
     <div class="stat"><b>{{ p.word_count }}</b><span>Words</span></div>
-    <div class="stat"><b>{{ p.pages or '—' }}</b><span>Pages</span></div>
+    <div class="stat"><b>{{ p.pages or 'â€”' }}</b><span>Pages</span></div>
     <div class="stat"><b>{{ 4 - p.missing|length }}/4</b><span>Key sections</span></div>
   </div>
 
@@ -48,7 +48,7 @@
 
       <div class="score-wrap" role="img" aria-label="Preliminary resume score: {{ analysis.score }} out of 100">
 
-        <strong>{{ analysis.score if analysis.score is not none else '—' }}</strong>
+        <strong>{{ analysis.score if analysis.score is not none else 'â€”' }}</strong>
 <span>/ 100</span>
         <div class="score-track" aria-hidden="true">
           <span style="width: {{ analysis.score if analysis.score is not none else 0 }}%"></span>
@@ -87,7 +87,7 @@
           {% for item in analysis.criteria %}
             <li>
               <span class="criteria-mark {{ 'is-ready' if item.passed else 'needs-work' }}" aria-hidden="true">
-                {{ '✓' if item.passed else '!' }}
+                {{ 'âœ“' if item.passed else '!' }}
               </span>
               <span>
                 <strong>{{ item.title }}</strong>
@@ -114,64 +114,94 @@
       </p>
     </div>
 
+  <form method="POST"
+        action="{{ url_for('run_resume_analysis', resume_id=resume.id) }}">
+      {{ csrf_field() }}
+      <button type="submit" class="btn btn-primary">
+          Generate Detailed Analysis
+      </button>
+  </form>
+
+    {% macro show_data(value) %}
+      {% if value is mapping %}
+        <dl class="analysis-details">
+          {% for key, item in value.items() %}
+            {% if item is not none and item != "" and item != [] and item != {} %}
+              <div class="analysis-detail">
+                <dt><strong>{{ key | replace('_', ' ') | title }}</strong></dt>
+                <dd>
+                  {{ show_data(item) }}
+                </dd>
+              </div>
+            {% endif %}
+          {% endfor %}
+        </dl>
+      {% elif value is sequence and value is not string %}
+        <ul class="criteria-list">
+          {% for item in value %}
+            <li>{{ show_data(item) }}</li>
+          {% endfor %}
+        </ul>
+      {% elif value is sameas true %}
+        Yes
+      {% elif value is sameas false %}
+        No
+      {% else %}
+        {{ value }}
+      {% endif %}
+    {% endmacro %}
+
+    {% set modules = detailed_analysis.get('modules', {}) if detailed_analysis is mapping else {} %}
+    {% set module_cards = [
+      ('resume_scoring', 'A', 'Resume Scoring',
+       'Explainable placement-readiness scoring with component-wise breakdowns, strengths and score deductions.'),
+      ('formatting_analysis', 'B', 'Formatting Analysis',
+       'Review section structure, text readability, bullet structure and resume consistency.'),
+      ('content_quality', 'C', 'Content Quality',
+       'Evaluate action verbs, measurable impact, project descriptions and experience entries.'),
+      ('improvement_areas', 'D', 'Improvement Areas',
+       'Identify resume issues and prioritize improvements by high, medium and low priority.')
+    ] %}
+
     <div class="sprint3-grid">
+      {% for key, letter, title, description in module_cards %}
+        {% set module = modules.get(key, {}) if modules is mapping else {} %}
+        <article class="sprint3-card">
+          <span class="eyebrow">Module {{ letter }}</span>
+          <h3>{{ title }}</h3>
+          <p>{{ description }}</p>
 
-      <!-- Module A: Resume Scoring -->
-      <article class="sprint3-card">
-        <span class="eyebrow">Module A</span>
-        <h3>Resume Scoring</h3>
-        <p>
-          Explainable placement-readiness scoring with component-wise breakdowns,
-          strengths and score deductions.
-        </p>
-        <div class="sprint3-pending">
-          <strong>Analysis pending</strong>
-          <p>Detailed scoring results will appear here when available.</p>
-        </div>
-      </article>
-
-      <!-- Module B: Formatting Analysis -->
-      <article class="sprint3-card">
-        <span class="eyebrow">Module B</span>
-        <h3>Formatting Analysis</h3>
-        <p>
-          Review section structure, text readability, bullet structure and
-          resume consistency.
-        </p>
-        <div class="sprint3-pending">
-          <strong>Analysis pending</strong>
-          <p>Formatting findings and recommendations will appear here when available.</p>
-        </div>
-      </article>
-
-      <!-- Module C: Content Quality -->
-      <article class="sprint3-card">
-        <span class="eyebrow">Module C</span>
-        <h3>Content Quality</h3>
-        <p>
-          Evaluate action verbs, measurable impact, project descriptions and
-          experience entries.
-        </p>
-        <div class="sprint3-pending">
-          <strong>Analysis pending</strong>
-          <p>Content quality insights will appear here when available.</p>
-        </div>
-      </article>
-
-      <!-- Module D: Improvement Areas -->
-      <article class="sprint3-card">
-        <span class="eyebrow">Module D</span>
-        <h3>Improvement Areas</h3>
-        <p>
-          Identify resume issues and prioritize improvements by high, medium
-          and low priority.
-        </p>
-        <div class="sprint3-pending">
-          <strong>Analysis pending</strong>
-          <p>Personalized improvement suggestions will appear here when available.</p>
-        </div>
-      </article>
-
+          {% if module is mapping and module and
+                (key != 'resume_scoring' or module.get('overall_score') is not none) %}
+            <div class="sprint3-results">
+              {% if key == 'resume_scoring' %}
+                <h3>
+                  Overall Score:
+                  {{ module.get('overall_score') }} /
+                  {{ module.get('max_score', 100) }}
+                </h3>
+              {% endif %}
+              {{ show_data(module if key != 'resume_scoring'
+                           else module | dictsort | list) if false else '' }}
+              {% for field, value in module.items() %}
+                {% if not (key == 'resume_scoring' and field in ['overall_score', 'max_score']) %}
+                  {% if value is not none and value != "" and value != [] and value != {} %}
+                    <div class="analysis-detail">
+                      <strong>{{ field | replace('_', ' ') | title }}</strong>
+                      <div>{{ show_data(value) }}</div>
+                    </div>
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="sprint3-pending">
+              <strong>Analysis pending</strong>
+              <p>Generate detailed analysis to view these results.</p>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
     </div>
   </section>
 
