@@ -47,9 +47,11 @@
       </div>
 
       <div class="score-wrap" role="img" aria-label="Preliminary resume score: {{ analysis.score }} out of 100">
-        <strong>{{ analysis.score }}</strong><span>/ 100</span>
+
+        <strong>{{ analysis.score if analysis.score is not none else '—' }}</strong>
+<span>/ 100</span>
         <div class="score-track" aria-hidden="true">
-          <span style="width: {{ analysis.score }}%"></span>
+          <span style="width: {{ analysis.score if analysis.score is not none else 0 }}%"></span>
         </div>
       </div>
     </div>
