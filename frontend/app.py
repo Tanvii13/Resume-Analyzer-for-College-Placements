@@ -428,6 +428,14 @@ def normalize_extraction(extraction):
 
     found = {section["key"] for section in sections}
 
+    raw_contact = extraction.get("contact") if isinstance(extraction.get("contact"), dict) else {}
+    contact = {
+        "name": raw_contact.get("name"),
+        "email": raw_contact.get("email"),
+        "phone": raw_contact.get("phone"),
+        "links": list(raw_contact.get("links") or []),
+    }
+
     return {
         "sections": sections,
         "missing": [
@@ -439,14 +447,9 @@ def normalize_extraction(extraction):
             )
             if key not in found
         ],
-        "word_count": None,
-        "pages": None,
-        "contact": {
-            "name": None,
-            "email": None,
-            "phone": None,
-            "links": [],
-        },
+        "word_count": extraction.get("word_count"),
+        "pages": extraction.get("pages"),
+        "contact": contact,
         "text": "\n".join(section["content"] for section in sections),
     }
 
@@ -928,12 +931,29 @@ def view_resume(resume_id):
             abort(404)
 
         parsed = resume["parsed"]
-        analysis = analyze_resume(parsed)
-
         backend_id = resume.get("backend_resume_id")
         detailed_analysis = None
 
         if backend_id:
+            contact = parsed.get("contact") or {}
+            if not all((contact.get("name"), contact.get("email"), contact.get("phone"), contact.get("links"))):
+                ext_resp = api(
+                    "GET",
+                    f"/resumes/extraction/{backend_id}",
+                    token=session["access_token"],
+                    abort_on_error=False,
+                )
+                if ext_resp is not None and ext_resp.status_code == 200:
+                    backend_parsed = normalize_extraction(ext_resp.json())
+                    backend_contact = backend_parsed.get("contact") or {}
+                    merged_contact = {
+                        "name": contact.get("name") or backend_contact.get("name"),
+                        "email": contact.get("email") or backend_contact.get("email"),
+                        "phone": contact.get("phone") or backend_contact.get("phone"),
+                        "links": contact.get("links") or backend_contact.get("links") or [],
+                    }
+                    parsed = {**parsed, "contact": merged_contact}
+
             response = api(
                 "GET",
                 f"/resumes/{backend_id}/analysis",
@@ -942,6 +962,8 @@ def view_resume(resume_id):
             )
             if response is not None and response.status_code == 200:
                 detailed_analysis = response.json()
+
+        analysis = analyze_resume(parsed)
 
     else:
         # Previously uploaded resumes stored in PostgreSQL

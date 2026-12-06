@@ -94,6 +94,45 @@ def save_extraction(resume_id, user_id, extracted_data):
                     (resume_id, section_name, section_content),
                 )
 
+            if isinstance(extracted_data.get("contact"), dict):
+                connection.execute(
+                    """
+                    INSERT INTO resume_sections (
+                        resume_id,
+                        section_name,
+                        content
+                    )
+                    VALUES (%s, 'contact', %s)
+                    ON CONFLICT (resume_id, section_name)
+                    DO UPDATE SET
+                        content = EXCLUDED.content
+                    """,
+                    (
+                        resume_id,
+                        json.dumps(extracted_data["contact"], ensure_ascii=False),
+                    ),
+                )
+
+            if "word_count" in extracted_data or "pages" in extracted_data:
+                meta_payload = {
+                    "word_count": extracted_data.get("word_count"),
+                    "pages": extracted_data.get("pages"),
+                }
+                connection.execute(
+                    """
+                    INSERT INTO resume_sections (
+                        resume_id,
+                        section_name,
+                        content
+                    )
+                    VALUES (%s, 'metadata', %s)
+                    ON CONFLICT (resume_id, section_name)
+                    DO UPDATE SET
+                        content = EXCLUDED.content
+                    """,
+                    (resume_id, json.dumps(meta_payload, ensure_ascii=False)),
+                )
+
             # Delete previous extracted skills.
             # Manually added skills remain untouched.
             connection.execute(
@@ -208,13 +247,68 @@ def get_extraction(resume_id, user_id):
             "Saved extraction not found."
         )
 
+    contact_data = section_data.get("contact")
+    meta_data = section_data.get("metadata")
+    if not isinstance(meta_data, dict):
+        meta_data = {}
+
     return {
         "resume_id": str(resume_id),
         "skills": [row[0] for row in skills],
         "education": section_data.get("education", []),
         "projects": section_data.get("projects", []),
         "experience": section_data.get("experience", []),
+        "contact": contact_data if isinstance(contact_data, dict) else None,
+        "word_count": meta_data.get("word_count"),
+        "pages": meta_data.get("pages"),
     }
+
+
+def save_extraction_metadata(
+    resume_id,
+    user_id,
+    *,
+    contact: dict | None = None,
+    word_count: int | None = None,
+    pages: int | None = None,
+) -> None:
+    """Persist contact details and document metadata for an existing resume."""
+    resume_id = UUID(str(resume_id))
+    user_id = UUID(str(user_id))
+
+    with get_connection() as connection:
+        with connection.transaction():
+            resume = connection.execute(
+                "SELECT id FROM resumes WHERE id = %s AND user_id = %s FOR UPDATE",
+                (resume_id, user_id),
+            ).fetchone()
+            if resume is None:
+                raise ResumeNotFoundError("Resume not found or access denied.")
+
+            if isinstance(contact, dict):
+                connection.execute(
+                    """
+                    INSERT INTO resume_sections (resume_id, section_name, content)
+                    VALUES (%s, 'contact', %s)
+                    ON CONFLICT (resume_id, section_name)
+                    DO UPDATE SET content = EXCLUDED.content
+                    """,
+                    (resume_id, json.dumps(contact, ensure_ascii=False)),
+                )
+
+            if word_count is not None or pages is not None:
+                connection.execute(
+                    """
+                    INSERT INTO resume_sections (resume_id, section_name, content)
+                    VALUES (%s, 'metadata', %s)
+                    ON CONFLICT (resume_id, section_name)
+                    DO UPDATE SET content = EXCLUDED.content
+                    """,
+                    (
+                        resume_id,
+                        json.dumps({"word_count": word_count, "pages": pages}, ensure_ascii=False),
+                    ),
+                )
 
 
 def _extract_modules(analysis_payload: dict) -> dict:
