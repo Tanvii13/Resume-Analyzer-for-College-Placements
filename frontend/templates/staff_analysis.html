@@ -29,7 +29,7 @@
 
     <div class="staff-score">
       <span class="staff-score-number">
-        {{ analysis.score if analysis.score is not none else 'Pending' }} / 100
+        {{ analysis.score }}/100
       </span>
       <span>{{ analysis.summary }}</span>
     </div>
@@ -42,37 +42,20 @@
 
   <!-- Sprint 6 · US-18: the human decision, recorded by the officer (never by the tool) -->
   <section class="card staff-panel" id="review">
-    <h2>Counselor Review</h2>
+    <h2>Your Review</h2>
     <p class="muted">The score above is one input. Record your own judgement after looking at the resume and talking to the student.</p>
     {% if review %}
       <p class="review-saved"><strong>{{ review.decision }}</strong> · {{ review.by }} · {{ review.when }}{% if review.note %}<br><span class="muted">{{ review.note }}</span>{% endif %}</p>
     {% endif %}
-    {% if can_submit_review %}
     <form method="POST" action="{{ url_for('save_review', student_email=student.email, resume_id=resume.id) }}" class="review-form">{{ csrf_field() }}
       <label for="decision">Decision</label>
       <select id="decision" name="decision">
         {% for option in review_options %}<option {% if (review.decision if review else review_options[0]) == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
       </select>
       <label for="note">Note (optional)</label>
-      <textarea id="note" name="note" rows="3" maxlength="5000" placeholder="What you discussed or agreed with the student">{{ review.note if review }}</textarea>
+      <textarea id="note" name="note" rows="3" maxlength="500" placeholder="What you discussed or agreed with the student">{{ review.note if review }}</textarea>
       <button type="submit" class="btn btn-primary btn-sm">Save Review</button>
     </form>
-    {% endif %}
-    {% if review_history %}<details><summary>Review history</summary>{% for r in review_history %}<p><strong>{{ r.decision }}</strong> · {{ r.by }} · {{ r.when }}<br>{{ r.note or '' }}</p>{% endfor %}</details>{% endif %}
-  </section>
-  <section class="card staff-panel">
-    <h2>Human Placement Decision</h2>
-    <p>Current state: {{ decision_audit.current_state|replace('_', ' ')|title }}</p>
-    {% if can_submit_decision %}
-    <form method="POST" action="{{ url_for('save_placement_decision', student_email=student.email, resume_id=resume.id) }}">{{ csrf_field() }}
-      <label for="placement-decision">Decision for this student</label>
-      <select id="placement-decision" name="decision">{% for value, label in placement_options.items() %}<option value="{{ value }}" {% if value == decision_audit.current_state %}disabled{% endif %}>{{ label }}</option>{% endfor %}</select>
-      <label for="rationale">Rationale (required, 15–2000 characters)</label>
-      <textarea id="rationale" name="rationale" minlength="15" maxlength="2000" required></textarea>
-      <button class="btn btn-primary btn-sm" type="submit">Save Placement Decision</button>
-    </form>
-    {% endif %}
-    {% for event in decision_audit.history|reverse %}{% if event.event_type == 'human_decision' %}<p><strong>{{ event.new_state|replace('_', ' ')|title }}</strong> · {{ event.actor_email }} · {{ event.recorded_at }}<br>{{ event.rationale }}</p>{% endif %}{% endfor %}
   </section>
 
   <section class="card staff-panel">
@@ -111,13 +94,8 @@
 
   </section>
 
-  <section class="sprint3-section">
-    <h2>Detailed Resume Insights</h2>
-    {% include "_analysis_modules.html" %}
-  </section>
-
   <!-- Sprint 6 · US-17: staff see only what the task needs -->
-  <p class="muted small">Saved analysis is available to authorised placement staff. Access to this view is recorded.</p>
+  <p class="muted small">Shown to staff: the analysis only. The student's phone number, links and full resume text aren't shown here. This view is recorded and the student can see it.</p>
   {% with concern_about = "Score for " ~ resume.filename ~ " (" ~ student.name ~ ")" %}{% include "_report_concern.html" %}{% endwith %}
 
 </div>

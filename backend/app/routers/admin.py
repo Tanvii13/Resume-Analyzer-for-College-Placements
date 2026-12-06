@@ -81,15 +81,3 @@ def retention_audit(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to generate retention audit.",
         ) from exc
-
-
-@router.get('/data')
-def saved_admin_data(admin: UserResponse = Depends(require_admin)):
-    from app.services.admin_records import admin_data
-    return admin_data()
-
-
-@router.post('/retention/purge')
-def purge_expired_resumes(admin: UserResponse = Depends(require_admin)):
-    from app.services.admin_records import purge_expired
-    return purge_expired()

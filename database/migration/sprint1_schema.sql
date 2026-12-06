@@ -115,5 +115,5 @@ CREATE TABLE IF NOT EXISTS resume_sections (
 -- ============================================================
 
 INSERT INTO roles (name)
-VALUES ('student'), ('placement_officer'), ('career_counselor'), ('admin')
+VALUES ('student'), ('placement_officer'), ('admin')
 ON CONFLICT (name) DO NOTHING;

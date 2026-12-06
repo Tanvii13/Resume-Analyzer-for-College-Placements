@@ -15,7 +15,7 @@
     <div class="card staff-metric"><p class="muted">Uploads Stored</p><h2>{{ uploads }}</h2></div>
     <div class="card staff-metric"><p class="muted">Students Who Agreed</p><h2>{{ consented }}/{{ students }}</h2></div>
     <div class="card staff-metric"><p class="muted">Staff Views Logged</p><h2>{{ access_log|length }}</h2></div>
-    <div class="card staff-metric"><p class="muted">Days Uploads Are Kept</p><h2>{{ policy_days }}</h2></div>
+    <div class="card staff-metric"><p class="muted">Days Uploads Are Kept</p><h2>{{ retention_days }}</h2></div>
   </div>
 
   <section class="card staff-panel">
@@ -26,10 +26,10 @@
       <li>Staff see the analysis only, not the phone number, links or full resume text.</li>
       <li>Every time staff open a student's analysis it's logged, and the student sees it on their dashboard. Logs hold names and file names, never resume text.</li>
       <li>Students can download everything stored about them and delete any resume.</li>
-      <li>Uploads become eligible for deletion after {{ policy_days }} days. An admin can delete expired uploads using the button below.</li>
+      <li>Uploads older than {{ retention_days }} days are deleted automatically (checked every hour).</li>
     </ul>
-    <form method="POST" action="{{ url_for('admin_purge') }}" class="s6-action" onsubmit="return confirm('Delete every upload older than {{ policy_days }} days? This can\'t be undone.')">{{ csrf_field() }}
-      <span class="muted small">{{ expired }} upload{{ 's' if expired != 1 }} past the retention period right now. Deletes up to 100 per request.</span>
+    <form method="POST" action="{{ url_for('admin_purge') }}" class="s6-action" onsubmit="return confirm('Delete every upload older than {{ retention_days }} days? This can\'t be undone.')">{{ csrf_field() }}
+      <span class="muted small">{{ expired }} upload{{ 's' if expired != 1 }} past the retention period right now.</span>
       <button type="submit" class="btn btn-gray btn-sm">Delete Expired Uploads Now</button>
     </form>
   </section>
