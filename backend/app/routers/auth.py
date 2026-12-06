@@ -213,12 +213,12 @@ def directory(user: UserResponse = Depends(get_current_user)):
         raise HTTPException(403, "Staff access required")
     with get_connection() as conn:
         rows = conn.execute("""
-            SELECT DISTINCT ON (u.email) u.email, u.full_name, r.name, u.is_active, u.consent_at
+            SELECT DISTINCT ON (u.email) u.email, u.full_name, r.name, u.is_active, u.consent_at, u.id
             FROM users u JOIN user_roles ur ON u.id = ur.user_id JOIN roles r ON r.id = ur.role_id
             ORDER BY u.email, CASE r.name WHEN 'admin' THEN 1 WHEN 'placement_officer' THEN 2 ELSE 3 END, r.name
         """).fetchall()
-    return [dict(email=email, name=name, role=role, active=active, consent_at=consent)
-            for email, name, role, active, consent in rows if user.role == "admin" or role == "student"]
+    return [dict(id=str(user_id), email=email, name=name, role=role, active=active, consent_at=consent)
+            for email, name, role, active, consent, user_id in rows if user.role == "admin" or role == "student"]
 
 
 class AccessUpdate(BaseModel):
@@ -247,7 +247,7 @@ def change_access(update: AccessUpdate, actor: UserResponse = Depends(get_curren
         if actor_id is None:
             raise HTTPException(403, "Active administrator required")
         target = conn.execute("""
-            SELECT u.id,r.name FROM users u JOIN user_roles ur ON u.id=ur.user_id
+            SELECT u.id,r.name,u.is_active FROM users u JOIN user_roles ur ON u.id=ur.user_id
             JOIN roles r ON r.id=ur.role_id WHERE u.email=%s
             ORDER BY CASE r.name WHEN 'admin' THEN 1 WHEN 'placement_officer' THEN 2 ELSE 3 END,r.name LIMIT 1
         """, (update.email,)).fetchone()
@@ -260,5 +260,9 @@ def change_access(update: AccessUpdate, actor: UserResponse = Depends(get_curren
             conn.execute("DELETE FROM user_roles WHERE user_id=%s", (target[0],))
             conn.execute("INSERT INTO user_roles(user_id,role_id) VALUES(%s,%s)", (target[0], role[0]))
             log_role_change(conn, actor_id, target[0], target[1], update.role)
+        if target[2] != update.active:
+            conn.execute("""INSERT INTO account_status_audit_log
+                (actor_user_id,target_user_id,old_active,new_active) VALUES(%s,%s,%s,%s)""",
+                (actor_id,target[0],target[2],update.active))
         conn.execute("UPDATE users SET is_active=%s WHERE id=%s", (update.active,target[0]))
     return {"updated": True}

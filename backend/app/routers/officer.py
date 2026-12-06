@@ -2,7 +2,9 @@
 """
 Placement officer and career counselor endpoints for US-14.
 """
-from fastapi import APIRouter, Depends
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.auth import UserResponse
@@ -88,10 +90,12 @@ staff_router = APIRouter(prefix="/staff", tags=["Placement Staff"])
 
 @staff_router.get("/students/{student_id}/resumes")
 def list_student_resumes_for_staff(
-    student_id: str,
+    student_id: UUID,
     current_user: UserResponse = Depends(require_staff_or_counselor),
 ):
     """Return a student's saved resumes and latest scores for authorized staff."""
+    from app.services.staff_records import require_student
+    require_student(student_id)
     resumes = ResumeRepository.list_resumes_by_user(student_id)
     return {
         "status": "success",
@@ -99,3 +103,29 @@ def list_student_resumes_for_staff(
         "count": len(resumes),
         "resumes": resumes,
     }
+
+@staff_router.get("/students")
+def list_saved_students(current_user: UserResponse = Depends(require_staff_or_counselor)):
+    from app.services.staff_records import saved_students
+    students = saved_students()
+    return {"students": students, "count": len(students)}
+
+
+@staff_router.get("/dashboard")
+def get_saved_dashboard(current_user: UserResponse = Depends(require_staff_or_counselor)):
+    from app.services.staff_records import saved_dashboard
+    return saved_dashboard()
+
+
+@staff_router.get("/students/{student_id}/resumes/{resume_id}/analysis")
+def get_saved_student_analysis(
+    student_id: UUID, resume_id: UUID,
+    current_user: UserResponse = Depends(require_staff_or_counselor),
+):
+    from app.services.staff_records import saved_student_resume
+    from app.repositories.resume_repository import ResumeNotFoundError
+    from app.services.persistence_service import ExtractionNotFoundError
+    try:
+        return saved_student_resume(student_id, resume_id, current_user.email)
+    except (ResumeNotFoundError, ExtractionNotFoundError):
+        raise HTTPException(404, "Saved resume or extraction not found.")

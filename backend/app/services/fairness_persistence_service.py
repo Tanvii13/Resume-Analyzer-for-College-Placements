@@ -341,7 +341,8 @@ def get_fairness_audit_logs(
                 status,
                 reviewed_by,
                 reviewed_at,
-                flagged_at
+                flagged_at,
+                resolution
             FROM fairness_review_flags
             ORDER BY flagged_at DESC
             LIMIT %s OFFSET %s
@@ -361,6 +362,7 @@ def get_fairness_audit_logs(
             "reviewed_by": str(row[7]) if row[7] else None,
             "reviewed_at": row[8],
             "flagged_at": row[9],
+            "resolution": row[10],
         }
         for row in rows
     ]
@@ -374,10 +376,10 @@ def get_decision_metrics():
             """
             SELECT
                 COUNT(*),
-                COUNT(*) FILTER (WHERE decision = 'ready'),
-                COUNT(*) FILTER (WHERE decision = 'not_ready'),
-                COUNT(*) FILTER (WHERE decision = 'needs_review')
-            FROM placement_decisions
+                COUNT(*) FILTER (WHERE new_state = 'SHORTLISTED_BY_OFFICER'),
+                COUNT(*) FILTER (WHERE new_state = 'REJECTED_BY_OFFICER'),
+                COUNT(*) FILTER (WHERE new_state = 'REFERRED_FOR_MANUAL_EVALUATION')
+            FROM candidate_governance_audit WHERE event_type='human_decision'
             """
         ).fetchone()
 

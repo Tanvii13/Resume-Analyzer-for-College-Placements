@@ -35,7 +35,7 @@
               <th>Email</th>
               <th>Resumes</th>
               <th>Latest Score</th>
-              <th>Your Review</th>
+              <th>Counselor Review</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -58,20 +58,11 @@
               <td>{{ student.review.decision if student.review else 'Not reviewed yet' }}</td>
 
               <td>
-                {% if student.latest %}
-                  <a
-                    class="btn btn-primary btn-sm"
-                    href="{{ url_for(
-                      'staff_resume_analysis',
-                      student_email=student.email,
-                      resume_id=student.latest.id
-                    ) }}"
-                  >
-                    View Analysis
-                  </a>
-                {% else %}
-                  <span class="muted">No resume</span>
-                {% endif %}
+                {% for saved in student.resumes|default([student.latest] if student.latest else []) %}
+                  {% if saved.status|default('processed') == 'processed' %}
+                  <p><a class="btn btn-primary btn-sm" href="{{ url_for('staff_resume_analysis', student_email=student.email, resume_id=saved.id) }}">View Analysis · {{ saved.original_filename|default(saved.filename) }}</a></p>
+                  {% else %}<p class="muted">{{ saved.original_filename }} · {{ saved.status }}</p>{% endif %}
+                {% else %}<span class="muted">No resume</span>{% endfor %}
               </td>
             </tr>
             {% endfor %}

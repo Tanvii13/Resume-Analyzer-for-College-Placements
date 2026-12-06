@@ -76,3 +76,40 @@ def governance_decision_metrics(
             status_code=500,
             detail="Unable to generate governance decision metrics.",
         ) from exc
+
+
+from uuid import UUID
+from pydantic import BaseModel, Field
+from app.database import get_connection
+
+
+class ResolutionRequest(BaseModel):
+    resolution: str = Field(min_length=1, max_length=2000)
+
+
+@router.post('/fairness/{issue_id}/resolve')
+def resolve_concern(issue_id: UUID, request: ResolutionRequest,
+                    admin: UserResponse = Depends(require_admin)):
+    resolution = request.resolution.strip()
+    if not resolution:
+        raise HTTPException(422, 'A resolution is required.')
+    with get_connection() as conn:
+        row = conn.execute("""UPDATE fairness_review_flags SET status='reviewed',
+            resolution=%s, reviewed_at=NOW(), reviewed_by=(SELECT id FROM users WHERE email=%s)
+            WHERE id=%s AND status='open' RETURNING id""", (resolution, admin.email, issue_id)).fetchone()
+        if row is None:
+            exists = conn.execute('SELECT id FROM fairness_review_flags WHERE id=%s', (issue_id,)).fetchone()
+            raise HTTPException(409 if exists else 404, 'Concern already reviewed.' if exists else 'Concern not found.')
+    return {'reviewed': True, 'id': str(row[0])}
+
+
+@router.get('/fairness/checks/latest')
+def last_fairness_check(admin: UserResponse = Depends(require_admin)):
+    from app.services.fairness_checks import latest_run
+    return {'run': latest_run()}
+
+
+@router.post('/fairness/checks')
+def run_fairness_check(admin: UserResponse = Depends(require_admin)):
+    from app.services.fairness_checks import run_checks
+    return run_checks(admin.email)
