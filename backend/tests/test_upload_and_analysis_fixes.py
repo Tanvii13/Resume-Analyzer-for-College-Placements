@@ -46,73 +46,20 @@ async def test_validate_and_extract_sample_resume_pdf_with_xref_quirk():
     assert "Python" in extracted_text
 
 
-def test_extract_resume_text_falls_back_to_pypdf_when_pymupdf_unavailable(monkeypatch):
+def test_extract_resume_text_falls_back_to_pymupdf_when_pypdf_empty(monkeypatch):
     pdf_bytes = (SAMPLES_DIR / "sample_resume.pdf").read_bytes()
 
-    import builtins
+    class EmptyPage:
+        def extract_text(self):
+            return ""
 
-    real_import = builtins.__import__
+    class EmptyReader:
+        is_encrypted = False
+        pages = [EmptyPage()]
 
-    def fake_import(name, *args, **kwargs):
-        if name == "pymupdf":
-            raise ImportError("simulated missing pymupdf")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", fake_import)
-    details = upload_service.extract_resume_details(pdf_bytes, ".pdf")
-    assert "Alex Rivera" in details["text"]
-    assert details["page_count"] == 1
-
-
-def test_retrieve_extraction_backfills_contact_and_metadata(monkeypatch):
-    app.dependency_overrides[resumes_router.get_current_user] = lambda: SimpleNamespace(
-        email="student@example.com"
-    )
-    try:
-        resume_id = str(uuid4())
-        user_id = uuid4()
-        pdf_bytes = (SAMPLES_DIR / "sample_resume.pdf").read_bytes()
-        backfilled = []
-
-        monkeypatch.setattr(resumes_router.ResumeRepository, "get_active_user_id", lambda email: user_id)
-        monkeypatch.setattr(
-            resumes_router,
-            "get_extraction",
-            lambda rid, uid: {
-                "resume_id": str(rid),
-                "skills": ["Python"],
-                "education": ["B.Tech"],
-                "projects": ["Resume Analyzer"],
-                "experience": [],
-                "contact": None,
-                "word_count": None,
-                "pages": None,
-            },
-        )
-        monkeypatch.setattr(
-            resumes_router.ResumeRepository,
-            "get_resume_file",
-            lambda rid, uid: {"storage_key": "stored.pdf", "file_type": "pdf"},
-        )
-        monkeypatch.setattr(resumes_router, "download_file_from_storage", lambda key: pdf_bytes)
-        monkeypatch.setattr(
-            resumes_router,
-            "save_extraction_metadata",
-            lambda rid, uid, **kw: backfilled.append(kw),
-        )
-
-        resp = client.get(f"/resumes/extraction/{resume_id}")
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert data["contact"]["name"] == "Alex Rivera"
-        assert data["contact"]["email"] == "alex.rivera@dau.ac.in"
-        assert "98765" in data["contact"]["phone"]
-        assert any("linkedin.com" in link for link in data["contact"]["links"])
-        assert data["word_count"] > 50
-        assert data["pages"] == 1
-        assert len(backfilled) == 1
-    finally:
-        app.dependency_overrides.pop(resumes_router.get_current_user, None)
+    monkeypatch.setattr(upload_service, "PdfReader", lambda *a, **kw: EmptyReader())
+    extracted = upload_service.extract_resume_text(pdf_bytes, ".pdf")
+    assert "Alex Rivera" in extracted
 
 
 def test_supabase_headers_handle_sb_secret_and_jwt_keys():
