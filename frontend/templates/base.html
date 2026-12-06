@@ -24,7 +24,7 @@
   {% block nav %}{% endblock %}
 
   <!-- Notifications -->
-  {% with messages = get_flashed_messages(with_categories=true, category_filter=['success', 'error']) %}
+  {% with messages = get_flashed_messages(with_categories=true, category_filter=['success', 'error', 'warning']) %}
     {% if messages %}
       <div class="toast-stack">
         {% for category, message in messages %}

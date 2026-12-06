@@ -120,13 +120,27 @@ OPPORTUNITIES = [
 # 3. Helpers
 # ---------------------------------------------------------------------------
 
-def api(method, path, *, token=None, **kwargs):
+def _api_error_detail(response, fallback):
+    if response is None:
+        return fallback
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            detail = payload.get("detail") or payload.get("message")
+            if isinstance(detail, str) and detail.strip():
+                return detail.strip()
+    except ValueError:
+        pass
+    return fallback
+
+
+def api(method, path, *, token=None, abort_on_error=True, **kwargs):
+    kwargs.setdefault("timeout", (10, 45))
     try:
         result = requests.request(
             method,
             app.config["BACKEND_URL"] + path,
             headers={"Authorization": f"Bearer {token}"} if token else {},
-            timeout=(5, 15),
             allow_redirects=False,
             **kwargs,
         )
@@ -137,7 +151,9 @@ def api(method, path, *, token=None, **kwargs):
             path,
             type(exc).__name__,
         )
-        abort(503)
+        if abort_on_error:
+            abort(503)
+        return None
 
     if result.status_code >= 500 or result.is_redirect:
         error_category = "unavailable"
@@ -165,7 +181,8 @@ def api(method, path, *, token=None, **kwargs):
             result.status_code,
             error_category,
         )
-        abort(503)
+        if abort_on_error:
+            abort(503)
 
     return result
 
@@ -237,7 +254,12 @@ def directory():
 
 @app.errorhandler(503)
 def backend_unavailable(_):
-    return "The account service is temporarily unavailable. Please retry.", 503
+    return render_template(
+        "error.html",
+        code=503,
+        title="Service temporarily unavailable",
+        message="The backend service is temporarily unavailable or waking up. Please wait a moment and try again.",
+    ), 503
 
 
 def login_required(view):
@@ -358,14 +380,13 @@ def get_resume_details(resume_id):
         "GET",
         f"/resumes/{resume_id}/analysis",
         token=token,
+        abort_on_error=False,
     )
 
-    if analysis_response.status_code == 404:
-        detailed_analysis = None
-    elif analysis_response.status_code == 200:
+    if analysis_response is not None and analysis_response.status_code == 200:
         detailed_analysis = analysis_response.json()
     else:
-        abort(503)
+        detailed_analysis = None
 
     return (
         normalize_extraction(extraction_response.json()),
@@ -682,9 +703,16 @@ def upload():
             name = secure_filename(request.files["resume"].filename) if request.files.get("resume") else ""
             return upload_failed(name, ResumeParseError(
                 "ERR_CONSENT_REQUIRED", "Please tick the box to agree to how your resume is used, then upload again."))
-        result = api("POST", "/auth/consent", token=session["access_token"])
-        if result.status_code != 200:
-            abort(503)
+        result = api("POST", "/auth/consent", token=session["access_token"], abort_on_error=False)
+        if result is None or result.status_code != 200:
+            flash(
+                _api_error_detail(
+                    result,
+                    "Could not record consent because the backend service is temporarily unavailable. Please retry.",
+                ),
+                "error",
+            )
+            return redirect(url_for("dashboard") + "#upload")
         user["consent_at"] = result.json()["consent_at"]
     file = request.files.get("resume")
     original = secure_filename(file.filename) if file and file.filename else ""
@@ -695,38 +723,9 @@ def upload():
         ext = validate_file(original, data)
     except ResumeParseError as e:
         return upload_failed(original, e)
-        # Register the resume with the FastAPI backend.
-    backend_response = api(
-        "POST",
-        "/resumes/upload",
-        token=session["access_token"],
-        files={
-            "file": (original, data, "application/pdf"
-                     if ext == "pdf"
-                     else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-        },
-    )
 
-    if backend_response.status_code not in (200, 201):
-        flash("Backend resume upload failed. Please try again.", "error")
-        return redirect(url_for("dashboard"))
-
-    backend_resume_id = backend_response.json()["resume_id"]
-        # Trigger backend resume extraction and database persistence.
-    extraction_response = api(
-        "POST",
-        f"/resumes/extract/{backend_resume_id}",
-        token=session["access_token"],
-    )
-
-    if extraction_response.status_code != 200:
-        flash(
-            "Resume uploaded, but backend extraction failed. "
-            "Please contact the backend team.",
-            "warning",
-        )
-
-    # Step 2 — save privately under a random name
+    # Step 2 — save locally and verify readable text before uploading to backend storage
+    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     stored_name = f"{uuid.uuid4().hex}.{ext}"
     path = os.path.join(app.config["UPLOAD_FOLDER"], stored_name)
     with open(path, "wb") as f:
@@ -736,11 +735,73 @@ def upload():
     try:
         parsed = parse_resume(path, ext)
     except ResumeParseError as e:
-        os.remove(path)          # don't keep files we couldn't read
+        if os.path.exists(path):
+            os.remove(path)          # don't keep files we couldn't read
         return upload_failed(original, e)
 
+    # Register the resume with the FastAPI backend.
+    mime_type = (
+        "application/pdf"
+        if ext == "pdf"
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    backend_response = api(
+        "POST",
+        "/resumes/upload",
+        token=session["access_token"],
+        timeout=(10, 60),
+        abort_on_error=False,
+        files={"file": (original, data, mime_type)},
+    )
+
+    if backend_response is None or backend_response.status_code >= 500:
+        if os.path.exists(path):
+            os.remove(path)
+        flash(
+            _api_error_detail(
+                backend_response,
+                "Resume upload service timed out or is temporarily unavailable. Please wait a moment and retry.",
+            ),
+            "error",
+        )
+        return redirect(url_for("dashboard") + "#upload")
+
+    if backend_response.status_code not in (200, 201):
+        if os.path.exists(path):
+            os.remove(path)
+        return upload_failed(
+            original,
+            ResumeParseError(
+                "ERR_UPLOAD_FAILED",
+                _api_error_detail(backend_response, "Backend resume upload failed. Please try again."),
+            ),
+        )
+
+    backend_resume_id = backend_response.json()["resume_id"]
+
+    # Trigger backend resume extraction and database persistence.
+    extraction_response = api(
+        "POST",
+        f"/resumes/extract/{backend_resume_id}",
+        token=session["access_token"],
+        timeout=(10, 60),
+        abort_on_error=False,
+    )
+
+    if extraction_response is None or extraction_response.status_code != 200:
+        if os.path.exists(path):
+            os.remove(path)
+        flash(
+            _api_error_detail(
+                extraction_response,
+                "Resume was uploaded, but backend extraction failed or timed out. Click Process & View below to retry.",
+            ),
+            "error",
+        )
+        return redirect(url_for("dashboard") + "#resumes")
+
     resume = {
-        "id": uuid.uuid4().hex[:10],
+        "id": backend_resume_id,
         "backend_resume_id": backend_resume_id,
         "filename": original,
         "stored_name": stored_name,
@@ -751,6 +812,7 @@ def upload():
         "parsed": parsed,
     }
     RESUMES.setdefault(session["user_email"], []).insert(0, resume)
+
     flash("Resume uploaded and parsed successfully.", "success")
     return redirect(url_for("view_resume", resume_id=backend_resume_id))
 
@@ -761,7 +823,7 @@ def upload():
 def matching():
     saved_resumes = get_saved_resumes()
     if saved_resumes is not None:
-        resumes = saved_resumes
+        resumes = [r for r in saved_resumes if r["status"] == "processed"]
     else:
         resumes = [r for r in RESUMES.get(session["user_email"], []) if r["status"] == "Parsed"]
     selected_id = request.values.get("resume_id", "")
@@ -808,11 +870,13 @@ def compare_skills(resume, description):
 @student_required
 def run_resume_analysis(resume_id):
     local_resume = find_resume(resume_id)
+    fallback_text = None
 
     if local_resume:
         backend_id = local_resume.get("backend_resume_id")
         if not backend_id:
             abort(404)
+        fallback_text = (local_resume.get("parsed") or {}).get("text")
     else:
         saved_resumes = get_saved_resumes()
         if saved_resumes is None:
@@ -821,18 +885,34 @@ def run_resume_analysis(resume_id):
             abort(404)
         backend_id = resume_id
 
+    request_kwargs = {"timeout": (10, 60), "abort_on_error": False}
+    if fallback_text:
+        request_kwargs["json"] = {"raw_text": fallback_text}
+
     response = api(
         "POST",
         f"/resumes/{backend_id}/analyze",
         token=session["access_token"],
+        **request_kwargs,
     )
 
-    if response.status_code == 200:
+    if response is None or response.status_code >= 500:
+        flash(
+            _api_error_detail(
+                response,
+                "Detailed analysis timed out or the backend service is temporarily unavailable. Please retry.",
+            ),
+            "error",
+        )
+    elif response.status_code == 200:
         flash("Detailed resume analysis completed.", "success")
     else:
         flash(
-            f"Resume analysis failed (HTTP {response.status_code}).",
-            "warning",
+            _api_error_detail(
+                response,
+                f"Resume analysis failed (HTTP {response.status_code}).",
+            ),
+            "error",
         )
 
     return redirect(url_for("view_resume", resume_id=resume_id))
@@ -858,8 +938,9 @@ def view_resume(resume_id):
                 "GET",
                 f"/resumes/{backend_id}/analysis",
                 token=session["access_token"],
+                abort_on_error=False,
             )
-            if response.status_code == 200:
+            if response is not None and response.status_code == 200:
                 detailed_analysis = response.json()
 
     else:
@@ -877,19 +958,48 @@ def view_resume(resume_id):
         if resume is None:
             abort(404)
 
+        if resume["status"] == "uploaded":
+            extract_resp = api(
+                "POST",
+                f"/resumes/extract/{resume_id}",
+                token=session["access_token"],
+                timeout=(10, 60),
+                abort_on_error=False,
+            )
+            if extract_resp is not None and extract_resp.status_code == 200:
+                resume["status"] = "processed"
+            else:
+                flash(
+                    _api_error_detail(
+                        extract_resp,
+                        "Resume processing could not be completed. Please upload your resume again.",
+                    ),
+                    "error",
+                )
+                return redirect(url_for("dashboard"))
+
         if resume["status"] != "processed":
-            flash("Resume processing is not complete yet.", "warning")
+            flash("Resume processing is not complete yet. Please upload again.", "error")
             return redirect(url_for("dashboard"))
 
         parsed, detailed_analysis = get_resume_details(resume_id)
 
         if parsed is None:
-            flash("Saved extraction data is unavailable.", "warning")
+            flash("Saved extraction data is unavailable. Please upload your resume again.", "error")
             return redirect(url_for("dashboard"))
 
         # Use only actual saved scores; do not recalculate
         # a preliminary score from incomplete extraction data.
         score = resume.get("overall_score")
+        if score is None and isinstance(detailed_analysis, dict):
+            score = detailed_analysis.get("overall_score")
+
+        extracted_skills = [
+            s for section in parsed["sections"]
+            if section["key"] == "skills"
+            for s in section["content"].split("\n\n")
+            if s.strip()
+        ]
 
         analysis = {
             "score": score,
@@ -898,26 +1008,12 @@ def view_resume(resume_id):
                 if score is not None
                 else "Detailed scoring not available yet"
             ),
-            "skills": [
-                {
-                    "name": "Extracted skills",
-                    "skills": [
-                        s for section in parsed["sections"]
-                        if section["key"] == "skills"
-                        for s in section["content"].split("\n\n")
-                    ],
-                }
-            ],
-            "skill_count": len(
-                next(
-                    (
-                        section["content"].split("\n\n")
-                        for section in parsed["sections"]
-                        if section["key"] == "skills"
-                    ),
-                    [],
-                )
+            "skills": (
+                [{"name": "Extracted skills", "skills": extracted_skills}]
+                if extracted_skills
+                else []
             ),
+            "skill_count": len(extracted_skills),
             "criteria": [],
             "method_note": (
                 "Score is retrieved from saved backend analysis."
@@ -1106,9 +1202,38 @@ def save_review(student_email, resume_id):
 @login_required
 def delete_resume(resume_id):
     resume = find_resume(resume_id)
+    backend_id = resume.get("backend_resume_id") if resume else None
+
     if resume is None:
-        abort(404)
-    delete_resume_record(RESUMES[session["user_email"]], resume)
+        saved_resumes = get_saved_resumes()
+        if saved_resumes is None:
+            abort(503)
+        if not any(r["id"] == resume_id for r in saved_resumes):
+            abort(404)
+        backend_id = resume_id
+
+    if backend_id:
+        erase_resp = api(
+            "DELETE",
+            f"/resumes/{backend_id}/erase",
+            token=session["access_token"],
+            abort_on_error=False,
+        )
+        if erase_resp is None or erase_resp.status_code not in (200, 404):
+            flash(
+                _api_error_detail(
+                    erase_resp,
+                    "Could not delete the resume from the server. Please try again.",
+                ),
+                "error",
+            )
+            return redirect(url_for("view_resume", resume_id=resume_id))
+
+    if resume is not None:
+        delete_resume_record(RESUMES[session["user_email"]], resume)
+    else:
+        REVIEWS.pop(resume_id, None)
+
     flash("The resume and its analysis were deleted.", "success")
     return redirect(url_for("dashboard") + "#resumes")
 
